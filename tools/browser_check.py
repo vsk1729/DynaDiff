@@ -120,7 +120,10 @@ async function testMesh(){
   plane('Y',-65);await next();
   check(mesh.toDataURL()!==slice && get('cutY').checked,'second plane');
   plane('Z',10);await next();
-  const clipped=mesh.toDataURL();
+  const center=mesh.getContext('2d').getImageData(mesh.width/2,mesh.height/2,1,1).data;
+  check(center[3]===0,'fully clipped centre');
+  pickCenter();
+  check(!get('inspect').textContent.includes('SHELL'),'fully clipped picking');
   check(get('cutTitle').textContent.includes('3 active'),'three active planes');
   get('resetCuts').click();get('cuts').open=false;await next();
   await colour('changes');
@@ -129,7 +132,7 @@ async function testMesh(){
   check(get('inspect').textContent.includes('SHELL 701'),'pick removed tab');
   get('version').value='Candidate';get('version').onchange();await next();
   const empty=mesh.toDataURL();
-  check(empty!==tab && clipped===empty,'fully clipped tab and removed part');
+  check(empty!==tab,'removed part');
   get('version').value='Baseline';get('version').onchange();await next();
   check(mesh.toDataURL()===tab,'restore baseline');
   get('bigger').click();await next();

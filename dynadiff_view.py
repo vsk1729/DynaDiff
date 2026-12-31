@@ -141,6 +141,7 @@ PANEL = """
 <select id="version" aria-label="Geometry version"><option>Overlay</option><option>Baseline</option><option>Candidate</option></select>
 <input id="partSearch" type="search" placeholder="Find PID or part name" aria-label="Find PID or part name" aria-controls="pid">
 <select id="pid" aria-label="Part"><option value="">All parts</option></select>
+<label id="detailOption" hidden><input type="checkbox" id="autoDetail" checked> Reduce detail in motion</label>
 <button id="home">Fit</button><button id="topview">Top</button><button id="sideview">Side</button>
 <button id="bigger" aria-label="Zoom in">+</button><button id="smaller" aria-label="Zoom out">−</button>
 <button id="full">Expand</button></div>
@@ -320,7 +321,7 @@ function initCuts(lo,hi){
     cuts.length=0;
     for(const row of rows)if(row.on.checked)cuts.push(row);
     $('cutTitle').textContent='Clipping planes'+(cuts.length?' · '+cuts.length+' active':'');
-    targets=[];clear();schedule();
+    targets=[];clear(false);schedule();
   }
   for(const [axis,name] of Array.from('XYZ').entries()){
     const div=document.createElement('div');
@@ -342,6 +343,7 @@ function initCuts(lo,hi){
     on.onchange=update;
     side.onchange=()=>{row.sign=Number(side.value);on.checked=true;update()};
     slider.oninput=()=>{
+      navigate();
       row.value=slider.valueAsNumber;number.value=row.value;on.checked=true;update();
     };
     number.onchange=()=>{
@@ -367,7 +369,7 @@ function fit(){
   extent=hi.map((v,i)=>Number.isFinite(v)?v-lo[i]:0);
   angle=.43;tilt=.55;zoom=1;dx=dy=0;clear();schedule()
 }
-function clear(){batch=null;selected=null;$('inspect').textContent='Select an element or a movement vector to inspect its IDs and values.'}
+function clear(rebuild=true){if(rebuild)batch=null;selected=null;$('inspect').textContent='Select an element or a movement vector to inspect its IDs and values.'}
 function schedule(){if(!frame) frame=requestAnimationFrame(drawScene)}
 // One scalar per shell. Keep the scale stable across revisions, filters and cuts.
 const contour=$('contour'), noValue='#687688';
@@ -437,89 +439,150 @@ function makeRenderer(){
     uniform mat3 rotation;
     uniform vec3 scale;
     uniform vec2 offset;
-    uniform bool picking, contourMode;
+    uniform bool picking, contourMode, wire;
+    varying highp vec3 localPoint;
     varying lowp vec3 color;
     void main(){
+      localPoint=point;
       vec3 p=rotation*point;
       gl_Position=vec4(p*scale+vec3(offset,0.),1.);
       float light=abs(dot(rotation*normal,vec3(.30,-.60,.74)));
-      color=picking?code:(contourMode?tint:tint*(.62+.36*light));
+      color=picking?code:(wire?vec3(.075,.137,.216):(contourMode?tint:tint*(.62+.36*light)));
     }`);
   shader(gl.FRAGMENT_SHADER,`
     precision mediump float;
     varying lowp vec3 color;
-    void main(){gl_FragColor=vec4(color,1.);}`);
+    uniform highp vec3 limits, directions;
+    varying highp vec3 localPoint;
+    void main(){
+      if(any(greaterThan((localPoint-limits)*directions,vec3(0.))))discard;
+      gl_FragColor=vec4(color,1.);
+    }`);
   gl.linkProgram(program);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
   const uniform=name=>gl.getUniformLocation(program,name);
   const rotation=uniform('rotation'),scale=uniform('scale'),offset=uniform('offset'),picking=uniform('picking');
   const contourMode=uniform('contourMode');
-  const buffer=gl.createBuffer();
-  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-  ['point','normal','tint','code'].forEach((name,i)=>{
-    const loc=gl.getAttribLocation(program,name);
-    gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,48,i*12);
-  });
+  const limits=uniform('limits'),directions=uniform('directions'),wire=uniform('wire');
+  const locations=['point','normal','tint','code'].map(name=>gl.getAttribLocation(program,name));
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.DITHER);
-  let triangles=0,edges=0,objects=[],cached=null;
-  function upload(batch){
-    // Cache world coordinates relative to the fit centre to retain local precision.
-    if(cached===batch)return;
-    let tri=0,wire=0;
-    for(const {indices} of batch){tri+=(indices.length-2)*3;wire+=indices.length*2}
-    const data=new Float32Array((tri+wire)*12);
-    let a=0,b=tri*12;
-    objects=[];
-    for(const {e,s,color,indices} of batch){
-      const p=indices.map(i=>s.p[i].map((v,j)=>v-center[j]));
-      const u=p[1].map((v,i)=>v-p[0][i]),v=p[2].map((v,i)=>v-p[0][i]);
-      const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
-      const length=Math.hypot(...n)||1, id=objects.push(e);
-      const code=[(id&255)/255,((id>>8)&255)/255,((id>>16)&255)/255];
-      const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255);
-      const face=[...n.map(x=>x/length),...rgb,...code],edge=[0,0,0,.12,.21,.33,...code];
-      for(let i=2;i<p.length;i++)for(const j of [0,i-1,i]){
-        data.set(p[j],a);data.set(face,a+3);a+=12;
-      }
-      for(let i=0;i<p.length;i++)for(const j of [i,(i+1)%p.length]){
-        data.set(p[j],b);data.set(edge,b+3);b+=12;
-      }
+  const vertexBuffer=gl.createBuffer(),indexBuffer=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,vertexBuffer);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,indexBuffer);
+  for(const loc of locations)gl.enableVertexAttribArray(loc);
+  let cached=null,chunks=[];
+  // Four vertices per quad, 24 bytes each. Each chunk uses local 16-bit indices.
+  function upload(mesh,detail){
+    if(cached===mesh)return;
+    if(mesh.length>0xffffff)throw Error('WebGL picking capacity exceeded');
+    const blocks=[];
+    let vertices=0,indicesTotal=0;
+    for(let start=0;start<mesh.length;){
+      const end=Math.min(start+16384,start<detail?detail:mesh.length);
+      let n=0;
+      for(let i=start;i<end;i++)n+=mesh[i].indices.length;
+      const triangles=(n-2*(end-start))*3;
+      blocks.push({start,end,base:vertices*24,offset:indicesTotal*2,triangles,edges:2*n});
+      vertices+=n;indicesTotal+=triangles+2*n;start=end;
     }
-    gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
-    triangles=tri;edges=wire;cached=batch;
+    gl.bufferData(gl.ARRAY_BUFFER,vertices*24,gl.STATIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,indicesTotal*2,gl.STATIC_DRAW);
+    const raw=new ArrayBuffer(65536*24),xyz=new Float32Array(raw),bytes=new Uint8Array(raw);
+    const index=new Uint16Array(16384*14);
+    for(const block of blocks){
+      let count=0,t=0,line=block.triangles;
+      for(let i=block.start;i<block.end;i++){
+        const {s,color,indices}=mesh[i],n=indices.length,id=i+1;
+        const a=s.p[indices[0]],b=s.p[indices[1]],c=s.p[indices[2]];
+        const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2];
+        const vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+        const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+        const m=127/(Math.hypot(nx,ny,nz)||1),rgb=parseInt(color.slice(1),16);
+        for(let j=0;j<n;j++){
+          const p=s.p[indices[j]],k=(count+j)*6,o=k*4;
+          for(let axis=0;axis<3;axis++)xyz[k+axis]=p[axis]-center[axis];
+          bytes[o+12]=Math.round(nx*m);bytes[o+13]=Math.round(ny*m);bytes[o+14]=Math.round(nz*m);
+          bytes[o+16]=rgb>>16;bytes[o+17]=rgb>>8;bytes[o+18]=rgb;
+          bytes[o+20]=id;bytes[o+21]=id>>8;bytes[o+22]=id>>16;
+          index[line++]=count+j;index[line++]=count+(j+1)%n;
+          if(j>=2){index[t++]=count;index[t++]=count+j-1;index[t++]=count+j}
+        }
+        count+=n;
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER,block.base,bytes.subarray(0,count*24));
+      gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER,block.offset,index.subarray(0,line));
+    }
+    cached=mesh;chunks=blocks;
   }
-  function paint(pick){
+  function paint(pick,limit){
+    const bound=[0,0,0],sign=[0,0,0];
+    for(const c of cuts){bound[c.axis]=c.value-center[c.axis];sign[c.axis]=c.sign}
+    gl.uniform3fv(limits,bound);gl.uniform3fv(directions,sign);
     gl.uniform1i(picking,pick?1:0);
     gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-    gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
-    gl.drawArrays(gl.TRIANGLES,0,triangles);
-    gl.disable(gl.POLYGON_OFFSET_FILL);
-    gl.drawArrays(gl.LINES,triangles,edges);
+    for(const edges of [false,true]){
+      gl.uniform1i(wire,edges?1:0);
+      if(!edges){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1)}
+      else gl.disable(gl.POLYGON_OFFSET_FILL);
+      for(const {start,base,offset,triangles,edges:lines} of chunks){
+        if(start>=limit)break;
+        gl.vertexAttribPointer(locations[0],3,gl.FLOAT,false,24,base);
+        gl.vertexAttribPointer(locations[1],3,gl.BYTE,true,24,base+12);
+        gl.vertexAttribPointer(locations[2],3,gl.UNSIGNED_BYTE,true,24,base+16);
+        gl.vertexAttribPointer(locations[3],3,gl.UNSIGNED_BYTE,true,24,base+20);
+        if(edges)gl.drawElements(gl.LINES,lines,gl.UNSIGNED_SHORT,offset+triangles*2);
+        else gl.drawElements(gl.TRIANGLES,triangles,gl.UNSIGNED_SHORT,offset);
+      }
+    }
     if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw Error('WebGL drawing failed');
   }
   return {
-    draw(batch,rot,k,w,h){
+    draw(mesh,rot,k,w,h,detail,limit){
       if(surface.width!==canvas.width||surface.height!==canvas.height){
         surface.width=canvas.width;surface.height=canvas.height;
       }
       gl.viewport(0,0,surface.width,surface.height);
-      upload(batch);
+      upload(mesh,detail);
       gl.uniform1i(contourMode,contour.value==='changes'?0:1);
       gl.uniformMatrix3fv(rotation,false,[...rot(1,0,0),...rot(0,1,0),...rot(0,0,1)]);
       gl.uniform3f(scale,2*k/w,-2*k/h,-1/(Math.hypot(...extent)||1));
       gl.uniform2f(offset,2*dx/w,-2*dy/h);
-      paint(false);ctx.drawImage(surface,0,0,w,h);
+      paint(false,limit);ctx.drawImage(surface,0,0,w,h);
     },
     pick(x,y){
       const pixel=new Uint8Array(4);
-      paint(true);
+      paint(true,cached.length);
       gl.readPixels(Math.floor(x),surface.height-1-Math.floor(y),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
-      return objects[pixel[0]+256*pixel[1]+65536*pixel[2]-1];
+      const f=cached[pixel[0]+256*pixel[1]+65536*pixel[2]-1];return f&&f.e;
     }
   };
 }
-let gpu=null,batch=null;
+let gpu=null,batch=null,settle=0,moving=false,canvasHit=null;
+const shapes={2:[[0,1]],3:[[0,1,2]],4:[[0,1,2,3]],8:[[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]};
+$('autoDetail').onchange=()=>{moving=false;clearTimeout(settle);schedule()};
+function navigate(){
+  moving=true;clearTimeout(settle);
+  settle=setTimeout(()=>{moving=false;schedule()},200);
+  schedule();
+}
+// Move all changed faces and a deterministic sample of context to a contiguous prefix.
+function prepareDetail(mesh,budget){
+  if(mesh.length<=30000)return mesh.length;
+  let kept=0;
+  for(let i=0;i<mesh.length;i++)if(!mesh[i].e.flags.includes('context')){
+    const face=mesh[i];mesh[i]=mesh[kept];mesh[kept++]=face;
+  }
+  const count=Math.min(budget,mesh.length-kept);
+  let state=1337;
+  for(let i=0;i<count;i++){
+    // Jitter within each stratum to avoid periodic gaps on structured grids.
+    state=(Math.imul(state,1664525)+1013904223)>>>0;
+    const j=kept+Math.floor((i+state/4294967296)*(mesh.length-kept)/count);
+    const face=mesh[j];mesh[j]=mesh[kept+i];mesh[kept+i]=face;
+  }
+  return kept+count;
+}
 try{gpu=makeRenderer()}catch(err){console.warn(err)}
 function drawScene(){
   frame=null;const w=canvas.clientWidth,h=canvas.clientHeight,r=Math.min(2,window.devicePixelRatio||1);
@@ -537,13 +600,8 @@ function drawScene(){
     batch={mesh:[],lines:[],ghosts:[]};
     function append(e,s,color,ghost){
       if(!matches(s))return;
-      const polygons=e.kind==='solid'?[[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]:[s.p.map((_,i)=>i)];
       const bucket=ghost?batch.ghosts:e.kind==='beam'?batch.lines:batch.mesh;
-      for(const indices of polygons){
-        if(!cuts.length){bucket.push({e,s,color,indices});continue}
-        const p=clip(indices.map(i=>s.p[i]),e.kind==='beam');
-        if(p.length)bucket.push({e,s:{p},color,indices:p.map((_,i)=>i)});
-      }
+      for(const indices of shapes[s.p.length])bucket.push({e,s,color,indices});
     }
     for(const e of scene.items){
       const key=e.flags.find(f=>enabled.has(f));if(!key)continue;
@@ -551,17 +609,82 @@ function drawScene(){
       append(e,s,fieldColor(e,key),false);
       if(mode==='Overlay'&&e.old&&e.new&&e.flags.includes('modified'))append(e,e.old,'#cfdeee',true);
     }
+    batch.detail=prepareDetail(batch.mesh,gpu?12000:6000);
+    $('detailOption').hidden=batch.detail===batch.mesh.length;
   }
+  const limit=moving&&$('autoDetail').checked?batch.detail:batch.mesh.length;
+  const reduced=limit<batch.mesh.length;
+  canvas.dataset.faces=limit;
+  canvas.dataset.detail=reduced?'reduced':'full';
   if(gpu&&batch.mesh.length){
-    try{gpu.draw(batch.mesh,rot,scale,w,h)}
+    try{gpu.draw(batch.mesh,rot,scale,w,h,batch.detail,limit)}
     catch(err){console.warn(err);gpu=null}
   }
-  $('renderer').textContent=gpu?'WebGL':'Canvas';
+  $('renderer').textContent=(gpu?'WebGL':'Canvas')+(reduced?' · reduced detail':'');
   function projectFace({e,s,color,indices},dest){
-    const p=indices.map(i=>project(s.p[i]));
+    const points=cuts.length?clip(indices.map(i=>s.p[i]),indices.length===2):null;
+    if(points&&!points.length)return;
+    const p=points?points.map(project):indices.map(i=>project(s.p[i]));
     dest.push({p,e,color,z:p.reduce((a,v)=>a+v[2],0)/p.length});
   }
-  if(!gpu||selected)for(const f of batch.mesh)if(!gpu||f.e===selected)projectFace(f,faces);
+  // Stream large Canvas surfaces in depth order. Retain indices for picking,
+  // not a million projected polygons and native Path2D instances.
+  canvasHit=null;
+  const streamed=!gpu&&batch.mesh.length>30000;
+  if(streamed){
+    const mesh=batch.mesh,depth=new Float64Array(limit),order=new Uint32Array(limit);
+    for(let i=0;i<limit;i++){
+      const {s,indices}=mesh[i];
+      let z=0;
+      for(const j of indices){
+        const v=s.p[j];
+        z+=-(v[0]*sa+v[1]*ca)*ct+v[2]*st;
+      }
+      depth[i]=z/indices.length;order[i]=i;
+    }
+    order.sort((a,b)=>depth[a]-depth[b]);
+    const points=[];
+    function trace(face,x,y){
+      const {s,indices}=face;
+      const polygon=cuts.length?clip(indices.map(j=>s.p[j])):null;
+      const n=polygon?polygon.length:indices.length;
+      if(!n)return false;
+      let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+      for(let j=0;j<n;j++){
+        const v=polygon?polygon[j]:s.p[indices[j]];
+        const a=v[0]-center[0],b=v[1]-center[1],c=v[2]-center[2];
+        const u=w/2+dx+scale*(a*ca-b*sa),t=h/2+dy-scale*((a*sa+b*ca)*st+c*ct);
+        points[j*2]=u;points[j*2+1]=t;
+        left=Math.min(left,u);right=Math.max(right,u);top=Math.min(top,t);bottom=Math.max(bottom,t);
+      }
+      if(right<0||left>w||bottom<0||top>h)return false;
+      if(x!==undefined&&(x<left||x>right||y<top||y>bottom))return false;
+      // At subpixel scale, a context face becomes a small mark while navigating.
+      if(reduced&&x===undefined&&right-left<2&&bottom-top<2&&face.e.flags.includes('context')){
+        ctx.fillStyle=face.color;ctx.fillRect(Math.floor(left),Math.floor(top),2,2);return;
+      }
+      ctx.beginPath();ctx.moveTo(points[0],points[1]);
+      for(let j=1;j<n;j++)ctx.lineTo(points[j*2],points[j*2+1]);
+      ctx.closePath();
+      if(x!==undefined)return ctx.isPointInPath(x*r,y*r);
+      ctx.fillStyle=face.color;ctx.fill();
+      if(selected===face.e||right-left>3||bottom-top>3){
+        ctx.strokeStyle=selected===face.e?'white':'#142337';
+        ctx.lineWidth=selected===face.e?3:1;ctx.stroke();
+      }
+    }
+    for(const i of order)trace(mesh[i]);
+    canvasHit=(x,y)=>{
+      for(let i=order.length-1;i>=0;i--){
+        const f=mesh[order[i]];
+        if(trace(f,x,y))return f.e;
+      }
+    };
+  }
+  if(!streamed&&(!gpu||selected))for(let i=0;i<limit;i++){
+    const f=batch.mesh[i];
+    if(!gpu||f.e===selected)projectFace(f,faces);
+  }
   for(const f of batch.lines)projectFace(f,faces);
   for(const f of batch.ghosts)projectFace(f,ghosts);
   faces.sort((a,b)=>a.z-b.z);
@@ -609,18 +732,21 @@ function drawScene(){
     ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+a[0]*25,y+a[1]*25);ctx.stroke();
     ctx.fillText(s,x+a[0]*34-4,y+a[1]*34+4)
   });
-  if(!targets.length&&!batch.mesh.length){ctx.fillStyle='white';ctx.fillText('No visible geometry',w/2-52,h/2)}
+  if(!targets.length&&!batch.mesh.length&&!cuts.length){ctx.fillStyle='white';ctx.fillText('No visible geometry',w/2-52,h/2)}
 }
 function inspect(x,y){
+  if(moving||frame){
+    moving=false;clearTimeout(settle);cancelAnimationFrame(frame);drawScene();
+  }
   const r=canvas.width/canvas.clientWidth;ctx.lineWidth=10;
   const hit=targets.slice().reverse().find(t=>t.line?ctx.isPointInStroke(t.path,x*r,y*r):ctx.isPointInPath(t.path,x*r,y*r));
-  let e=hit&&hit.e;
+  let e=hit?hit.e:canvasHit&&canvasHit(x,y);
   if(!e&&gpu&&batch&&batch.mesh.length){
     try{e=gpu.pick(x*r,y*canvas.height/canvas.clientHeight)}
     catch(err){console.warn(err);gpu=null}
   }
   selected=null;
-  if(!e)clear();
+  if(!e)clear(false);
   if(e){
     selected=e;
     const desc=s=>!s?'absent':'PID '+s.pid+' '+s.title+' · nodes '+s.ids.join(', ')+(s.t.length?' · t ['+s.t.map(t=>t==null?'?':t).join(', ')+']':'');
@@ -634,16 +760,16 @@ canvas.onpointermove=e=>{
   if(!drag)return;
   const x=e.clientX-drag.x,y=e.clientY-drag.y;
   drag.total+=Math.abs(x)+Math.abs(y);drag.x=e.clientX;drag.y=e.clientY;
-  if(drag.pan){dx+=x;dy+=y}else{angle+=x*.009;tilt+=y*.009}schedule()
+  if(drag.pan){dx+=x;dy+=y}else{angle+=x*.009;tilt+=y*.009}navigate()
 };
 canvas.onpointerup=e=>{if(drag&&drag.total<4)inspect(e.offsetX,e.offsetY);drag=null};
 canvas.onpointercancel=()=>drag=null;
-function magnify(f){zoom=Math.min(100,Math.max(.05,zoom*f));schedule()}
+function magnify(f){zoom=Math.min(100,Math.max(.05,zoom*f));navigate()}
 canvas.onwheel=e=>{e.preventDefault();magnify(e.deltaY<0?1.15:1/1.15)};
 canvas.onkeydown=e=>{
   const keys={ArrowRight:[.1,0],ArrowLeft:[-.1,0],ArrowUp:[0,-.1],ArrowDown:[0,.1]};
   if(e.key==='+'||e.key==='-') magnify(e.key==='+'?1.2:1/1.2);
-  if(keys[e.key]){e.preventDefault();angle+=keys[e.key][0];tilt+=keys[e.key][1];schedule()}
+  if(keys[e.key]){e.preventDefault();angle+=keys[e.key][0];tilt+=keys[e.key][1];navigate()}
 };
 $('home').onclick=fit;picker.onchange=()=>{resetGroup();fit()};$('version').onchange=()=>{clear();schedule()};
 $('topview').onclick=()=>{angle=0;tilt=Math.PI/2;schedule()};

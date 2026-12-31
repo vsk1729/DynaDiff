@@ -69,7 +69,33 @@ In Python use `compare(a, b, geometry=True, preview_limit=100000)`. Treat the re
 
 The HTML embeds a base64-encoded, little-endian binary block (DGM1) alongside JSON for the change table and metadata. Node IDs and XYZ positions are stored once per distinct combination, so a moved node has two positions. Connectivity references these shared positions by index. Identical revisions of an element share one record. Coordinates and thickness values use 64-bit floats. The report needs no server, external data files or network access.
 
-**Size check** — On a synthetic 317 × 317 shell grid with a 100,000-element preview, the HTML file shrank from 46,192,349 bytes (previous JSON viewer with its cap raised to match) to 12,466,150 bytes, a 73% reduction. Both previews omitted 489 shells. The decoded scenes matched and the new report opened in the Canvas fallback. Reproduce the current report size with `python tools/benchmark.py --side 318 --html --preview-limit 100000`. Sizes depend on mesh connectivity, revisions and metadata. Large previews still allocate browser memory and rendering buffers. Increase the limit gradually. This test did not measure frame rates or million-element rendering.
+**Initial v0.7.0 size check** — On a synthetic 317 × 317 shell grid with a 100,000-element preview, the HTML file shrank from 46,192,349 bytes (previous JSON viewer with its cap raised to match) to 12,466,150 bytes, a 73% reduction. Both previews omitted 489 shells. The decoded scenes matched and the new report opened in the Canvas fallback. Measure the current report size with `python tools/benchmark.py --side 318 --html --preview-limit 100000`. Sizes depend on mesh connectivity, revisions and metadata. Large previews still allocate browser memory and rendering buffers. Increase the limit gradually. This test did not measure frame rates or million-element rendering.
+
+### GPU clipping and navigation detail
+
+WebGL clips shell and solid surfaces directly in the fragment shader, including during depth picking. Slider motion updates the plane uniforms and reuses the same indexed buffers. The viewer packs each face vertex into 24 bytes and splits draw calls into groups of at most 16,384 faces. Canvas clips beams, vectors and outlines, and handles all geometry on systems without WebGL.
+
+When more than 30,000 surface faces are visible before clipping, **Reduce detail in motion** retains every changed face and samples unchanged faces while dragging, zooming, using the arrow keys or sliding a cut. It samples up to 12,000 context faces in WebGL or 6,000 in Canvas, with small Canvas faces drawn as marks. Sampling is deterministic and can leave gaps. The full preview redraw starts after 200 ms of inactivity. Picking requests full detail immediately. Uncheck the option to keep all preview faces during motion. Neither setting changes the comparison or retrieves geometry omitted by `--preview-limit`.
+
+### Million-element rendering benchmark
+
+Generate an instrumented, self-contained report from two original synthetic grids. The default grid has 1,000,000 shells, 1,002,001 nodes and two planted edits. Use a fresh filename. For a smaller test add `--side 201`.
+
+```sh
+python tools/render_benchmark.py million.html
+```
+
+Open the file in a foreground tab and leave it untouched until the title shows PASS or FAIL. The probe reports the first full frame since page navigation, alternates left and right rotation for two warm-up and 20 timed frames with a pixel readback, then checks that the full face count and original pixel coverage return. Restore time includes the idle delay. PASS checks rendering and restoration, with no minimum FPS requirement.
+
+| Canvas run | First full frame | Navigation FPS | Full detail restored |
+| --- | ---: | ---: | ---: |
+| 1 | 17.924 s | 26.58 | 4.257 s |
+| 2 | 20.436 s | 25.05 | 5.238 s |
+| 3 | 13.787 s | 23.69 | 3.845 s |
+
+All three runs displayed 1,000,000 shells before and after navigation. **Median navigation speed was 25.05 FPS at 6,001 faces** (one changed shell plus 6,000 context shells). The 30 FPS goal remains unverified on a CAE workstation. These measurements used headless Qt WebEngine on Linux x86-64, Intel Xeon Platinum 8573C, a 990 × 359 canvas, GPU disabled and a 4 GiB JavaScript heap setting. Browser memory requirements and timings will vary with geometry, display size and the proportion of changes.
+
+A separate software OpenGL ES check replayed the viewer's packed buffers and shaders with Mesa llvmpipe. It drew 2,000,000 triangles at full detail, 24,002 in motion and 2,000,000 again. Reversing an X cut switched the pickable side. This is a shader and buffer check only. Browser WebGL performance and hardware GPU frame rates were not measured.
 
 ## How much of my deck is covered?
 

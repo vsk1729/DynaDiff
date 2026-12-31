@@ -22,12 +22,22 @@ def build_scene(left, right, changes, expand, limit=12000):
                 mapping[pid] = (data, section, source)
         parts.append(mapping)
 
-    def coord(deck, nid):
+    # Reuse coordinate triples across adjacent elements and both revisions.
+    positions = ({}, {})
+
+    def coord(side, nid):
+        cache = positions[side]
+        if nid in cache:
+            return cache[nid]
+        deck = (left, right)[side]
         record = deck.get(("NODE", nid))
         if not record:
             return None
         node = expand("NODE", record[0])
-        return [node[k] for k in "xyz"]
+        point = [node[k] for k in "xyz"]
+        other = positions[1-side].get(nid)
+        cache[nid] = other if point == other else point
+        return cache[nid]
 
     def element(side, kind, data, source):
         pid = data["pid"]
@@ -43,7 +53,7 @@ def build_scene(left, right, changes, expand, limit=12000):
         return dict(pid=pid, file=origin.rsplit(":", 1)[0], title=part.get("title", ""), ids=ids, t=t)
 
     def locate(side, obj):
-        obj["p"] = [coord((left, right)[side], nid) for nid in obj["ids"]]
+        obj["p"] = [coord(side, nid) for nid in obj["ids"]]
         return None not in obj["p"]
 
     for kind, eid in chain(left, (k for k in right if k not in left)):
@@ -72,12 +82,14 @@ def build_scene(left, right, changes, expand, limit=12000):
         if (old and not locate(0, old)) or (new and not locate(1, new)):
             counts["unresolved"] += 1
             continue
+        if old == new:
+            new = old
         pool.append(dict(kind=kind[8:].lower(), id=eid, flags=flags, old=old, new=new))
     counts["omitted"] += max(0, len(edited)+len(context)-limit)
     for nid in sorted(moved):
         if len(vectors) >= limit:
             break
-        a, b = coord(left, nid), coord(right, nid)
+        a, b = coord(0, nid), coord(1, nid)
         vectors.append(dict(id=nid, old=a, new=b, distance=dist(a, b)))
     counts["vectors omitted"] = len(moved)-len(vectors)
     if not (edited or context or moved or counts["unresolved"]):
@@ -154,7 +166,7 @@ PANEL = """
 
 SCRIPT = r"""
 (()=>{
-const $=id=>document.getElementById(id), scene=d.scene, canvas=$('mesh'), ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id), scene=decodeMesh(d.scene,$('meshData')), canvas=$('mesh'), ctx=canvas.getContext('2d');
 const colors={modified:'#50b5ff',moved:'#ffda54',removed:'#ff6476',added:'#49dfad',thickness:'#c291ff',context:'#829cb5'};
 const enabled=new Set(Object.keys(colors)), names=new Map();
 let angle,tilt,zoom,dx,dy,center,extent,selected,targets=[],drag,frame;

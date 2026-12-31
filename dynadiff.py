@@ -405,8 +405,10 @@ def read_deck(filename, *, audit=None, _compact=False):
     return entities, dict(skipped)
 
 
-def compare(baseline, candidate, tol=0.0, *, geometry=False):
+def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
+    if type(preview_limit) is not int or preview_limit < 1:
+        raise ValueError("preview limit must be a positive integer")
     if not math.isfinite(tol) or tol < 0:
         raise ValueError("tolerance must be finite and nonnegative")
     old, new = {}, {}
@@ -452,7 +454,7 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False):
                   audit=dict(baseline=old, candidate=new))
     if geometry:
         from dynadiff_view import build_scene
-        report["scene"] = build_scene(left, right, changes, expand)
+        report["scene"] = build_scene(left, right, changes, expand, limit=preview_limit)
     return report
 
 
@@ -460,12 +462,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.5.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.7.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
+    parser.add_argument("--preview-limit", type=int, default=12000, metavar="N",
+                        help="maximum preview elements and moved nodes each (default 12000)")
     parser.add_argument("--no-3d", action="store_true", help="omit mesh coordinates from the HTML viewer")
     parser.add_argument("--html", type=Path, metavar="REPORT.html",
                         help="create a new offline interactive report")
@@ -486,7 +490,7 @@ def main(argv=None):
         parser.error("provide baseline and candidate decks or --list-keywords")
     try:
         result = compare(args.baseline, args.candidate, args.tol,
-                         geometry=bool(args.html and not args.no_3d))
+                         geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit)
         if args.html:
             from dynadiff_report import render
             html = render(result, args.baseline, args.candidate, args.tol)

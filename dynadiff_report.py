@@ -5,13 +5,16 @@ from pathlib import Path
 
 def render(result, baseline, candidate, tol):
     payload = dict(result, old=Path(baseline).name, new=Path(candidate).name, tol=tol)
-    safe = json.dumps(payload, allow_nan=False).replace("<", r"\u003c")
     template = TEMPLATE
     if result.get("scene"):
         from dynadiff_view import STYLE, PANEL, SCRIPT
+        from dynadiff_mesh import DECODER, encode_scene
+        payload["scene"], mesh = encode_scene(result["scene"])
+        binary = '<script type="application/octet-stream" id="meshData">' + mesh + '</script>'
         template = template.replace("</style>", STYLE + "</style>")
         template = template.replace('<details id="coverage">', PANEL + '<details id="coverage">')
-        template = template.replace("</script></html>", "</script><script>" + SCRIPT + "</script></html>")
+        template = template.replace("</script></html>", "</script>" + binary + "<script>" + DECODER + SCRIPT + "</script></html>")
+    safe = json.dumps(payload, allow_nan=False).replace("<", r"\u003c")
     return template.replace("__REPORT__", safe)
 
 

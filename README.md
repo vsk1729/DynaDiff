@@ -22,7 +22,7 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
-## Interactive 3D comparison in v0.5.0
+## Interactive 3D comparison
 
 Try the original synthetic hat rail in a fresh report.
 
@@ -32,7 +32,7 @@ python -m dynadiff examples/view/base.k examples/view/revised.k --html rail.html
 
 Open `rail.html` locally with JavaScript enabled. Exit 1 means differences were found. Drag to rotate, Shift-drag to pan and scroll to zoom. Use Fit to reset. Choose a part to isolate it and switch between Overlay, Baseline and Candidate. Click a face, beam or movement vector to inspect IDs and values in deck units.
 
-**Component search (v0.6 work in progress)** — Type a PID or part of a name in **Find PID or part name**. The list searches both revisions of the preview, including removed parts. Select a result or press Enter for a single match. Press Escape in the search field to restore all parts. Try `mounting` in the rail example.
+**Component search** — Type a PID or part of a name in **Find PID or part name**. The list searches both revisions of the preview, including removed parts. Select a result or press Enter for a single match. Press Escape in the search field to restore all parts. Try `mounting` in the rail example.
 
 **Component tree** — Open **Components** to browse Baseline and Candidate by nested include file and PID. A part appears under its defining file, or the element source if the part is missing. The number after each PID is the preview element count in that revision. Click a part or **Isolate file** to focus on its PIDs, including matching descendants. Search narrows the tree. Isolation applies across revisions, so switch the view to Baseline to see a removed part. **Show all parts** clears isolation.
 
@@ -57,7 +57,19 @@ Layer totals count preview objects across both decks. One changed section can af
 
 **Scope and limits** — The preview uses corner geometry from the core shell, two-endpoint beam and eight-node solid readers. It matches IDs. The Canvas fallback approximates visibility by sorting faces by average depth. It does not reconstruct unsupported cards, apply solver defaults, render physical thickness or infer deformation. Explicit shell corner values take precedence over corresponding `*SECTION_SHELL` values via the part SECID, with section T1 as fallback. A question mark indicates unavailable thickness. Check the table and coverage before drawing engineering conclusions.
 
-The viewer keeps up to 12,000 elements (changes first, then context) and 12,000 moved nodes. A banner counts omissions and unresolved connectivity. This cap affects only the preview. For large assemblies, review individual includes with their required geometry where possible. Reports can embed unchanged geometry and part titles. Use `--no-3d` to omit the preview data. Changed coordinates can still appear in the table. CLI JSON stays unchanged. In Python, opt in with `compare(a, b, geometry=True)` to include the scene.
+### Larger offline previews in v0.7.0
+
+Set `--preview-limit` to a positive integer. The default is 12,000 elements and separately 12,000 moved nodes. Changed elements take priority over context. The banner reports omissions and unresolved connectivity. The limit affects only the 3D preview. CLI JSON and the comparison table still describe the full diff.
+
+```sh
+dynadiff baseline.k candidate.k --html review.html --preview-limit 100000
+```
+
+In Python use `compare(a, b, geometry=True, preview_limit=100000)`. Treat the returned scene as read-only because elements can share coordinate lists. Reports can contain unchanged geometry and part titles. Use `--no-3d` to omit the mesh. Changed coordinates can still appear in the table.
+
+The HTML embeds a base64-encoded, little-endian binary block (DGM1) alongside JSON for the change table and metadata. Node IDs and XYZ positions are stored once per distinct combination, so a moved node has two positions. Connectivity references these shared positions by index. Identical revisions of an element share one record. Coordinates and thickness values use 64-bit floats. The report needs no server, external data files or network access.
+
+**Size check** — On a synthetic 317 × 317 shell grid with a 100,000-element preview, the HTML file shrank from 46,192,349 bytes (previous JSON viewer with its cap raised to match) to 12,466,150 bytes, a 73% reduction. Both previews omitted 489 shells. The decoded scenes matched and the new report opened in the Canvas fallback. Reproduce the current report size with `python tools/benchmark.py --side 318 --html --preview-limit 100000`. Sizes depend on mesh connectivity, revisions and metadata. Large previews still allocate browser memory and rendering buffers. Increase the limit gradually. This test did not measure frame rates or million-element rendering.
 
 ## How much of my deck is covered?
 

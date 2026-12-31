@@ -25,7 +25,7 @@ def grid(path, side, changed):
         deck.write("*END\n")
 
 
-def run(side, *, html=False):
+def run(side, *, html=False, preview_limit=12000):
     if side < 2:
         raise ValueError("grid side must be at least 2")
     with tempfile.TemporaryDirectory() as tmp:
@@ -36,7 +36,7 @@ def run(side, *, html=False):
             from dynadiff_report import render
             report = Path(tmp) / "comparison.html"
         start = perf_counter()
-        result = compare(a, b, geometry=html)
+        result = compare(a, b, geometry=html, preview_limit=preview_limit)
         if html:
             report.write_bytes(render(result, a, b, 0).encode("utf8"))
         elapsed = perf_counter() - start
@@ -67,5 +67,7 @@ if __name__ == "__main__":
     parser.add_argument("--side", type=int, default=100)
     parser.add_argument("--html", action="store_true",
                         help="include geometry and temporary HTML file creation in the timing")
+    parser.add_argument("--preview-limit", type=int, default=12000,
+                        help="element and moved-node limit for --html (default 12000)")
     args = parser.parse_args()
-    print(json.dumps(run(args.side, html=args.html), indent=2))
+    print(json.dumps(run(args.side, html=args.html, preview_limit=args.preview_limit), indent=2))

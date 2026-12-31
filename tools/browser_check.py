@@ -35,24 +35,59 @@ document.title='DynaDiff checks passed';
 """
 
 
-def fixture():
+MESH_CHECKS = """
+const get=id=>document.getElementById(id), mesh=get('mesh');
+const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+function check(ok,msg){if(!ok)throw Error(msg)}
+async function testMesh(){
+  await next();
+  check(document.documentElement.scrollWidth<=window.innerWidth,'mesh overflow');
+  const start=mesh.toDataURL();
+  get('topview').click();await next();
+  check(mesh.toDataURL()!==start,'rotation');
+  get('pid').value='20';get('pid').onchange();await next();
+  const tab=mesh.toDataURL();
+  const rect=mesh.getBoundingClientRect();
+  for(const type of ['pointerdown','pointerup']){
+    mesh.dispatchEvent(new PointerEvent(type,{clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2}));
+  }
+  check(get('inspect').textContent.includes('SHELL 701'),'pick removed tab');
+  get('version').value='Candidate';get('version').onchange();await next();
+  const empty=mesh.toDataURL();
+  check(empty!==tab,'hide removed part');
+  get('version').value='Baseline';get('version').onchange();await next();
+  check(mesh.toDataURL()===tab,'restore baseline');
+  get('bigger').click();await next();
+  check(mesh.toDataURL()!==tab,'zoom');
+  get('show-removed').click();await next();
+  check(mesh.toDataURL()===empty,'layer toggle');
+  document.title='DynaDiff checks passed';
+}
+testMesh().catch(err=>{document.title=String(err);throw err});
+"""
+
+
+def fixture(mesh=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
-    report = render(compare(a, b), a, b, 0)
-    return report.replace("</html>", "<script>" + CHECKS + "</script></html>")
+    if mesh:
+        a, b = folder/"view/base.k", folder/"view/revised.k"
+    report = render(compare(a, b, geometry=mesh), a, b, 0)
+    return report.replace("</html>", "<script>" + (MESH_CHECKS if mesh else CHECKS) + "</script></html>")
 
 
 if __name__ == "__main__":
     from playwright.sync_api import sync_playwright
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
-        file.write_text(fixture(), encoding="utf8")
         browser = engine.chromium.launch()
-        for width in (390, 1100):
+        for width, mesh in [(w, m) for w in (390, 1100) for m in (False, True)]:
+            file.write_text(fixture(mesh), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(file.as_uri())
+            page.wait_for_function("document.title === 'DynaDiff checks passed'", timeout=5000)
             if errors or page.title() != "DynaDiff checks passed":
                 raise AssertionError((width, errors, page.title()))
             page.close()

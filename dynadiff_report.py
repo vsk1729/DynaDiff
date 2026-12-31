@@ -6,7 +6,13 @@ from pathlib import Path
 def render(result, baseline, candidate, tol):
     payload = dict(result, old=Path(baseline).name, new=Path(candidate).name, tol=tol)
     safe = json.dumps(payload, allow_nan=False).replace("<", r"\u003c")
-    return TEMPLATE.replace("__REPORT__", safe)
+    template = TEMPLATE
+    if result.get("scene"):
+        from dynadiff_view import STYLE, PANEL, SCRIPT
+        template = template.replace("</style>", STYLE + "</style>")
+        template = template.replace('<details id="coverage">', PANEL + '<details id="coverage">')
+        template = template.replace("</script></html>", "</script><script>" + SCRIPT + "</script></html>")
+    return template.replace("__REPORT__", safe)
 
 
 TEMPLATE = """<!doctype html>

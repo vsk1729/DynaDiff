@@ -22,6 +22,31 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Interactive 3D comparison in v0.5.0
+
+Try the original synthetic hat rail in a fresh report.
+
+```sh
+python -m dynadiff examples/view/base.k examples/view/revised.k --html rail.html
+```
+
+Open `rail.html` locally with JavaScript enabled. Exit 1 means differences were found. Drag to rotate, Shift-drag to pan and scroll to zoom. Use Fit to reset. Choose a part to isolate it and switch between Overlay, Baseline and Candidate. Click a face, beam or movement vector to inspect IDs and values in deck units.
+
+| Layer | What to inspect in this example |
+| --- | --- |
+| Blue · Modified | Nine shells connected to moved nodes. Connectivity, PID and part record edits also trigger this layer. |
+| Yellow · Moved nodes | Four nodes. Select node 153 to see Z move from 42 to 54. The per-axis `--tol` applies. |
+| Red · Removed | Select PID 20 and switch from Baseline to Candidate to see the mounting tab disappear. |
+| Green · Added | PID 21 appears in the revision. |
+| Purple · Thickness | Fourteen shells on PID 11 inherit a section edit. Click a shell for its corner values. |
+| Grey · Context | Hide surrounding mesh to focus on changes. |
+
+Layer totals count preview objects across both decks. One changed section can affect many shells. Purple takes priority over blue for overlapping changes. Toggle purple off to see the blue layer underneath. The table counts changed records independently.
+
+**Scope and limits** — The preview uses corner geometry from the core shell, two-endpoint beam and eight-node solid readers. It matches IDs and draws approximate depth-sorted faces. It does not reconstruct unsupported cards, apply solver defaults, render physical thickness or infer deformation. Explicit shell corner values take precedence over corresponding `*SECTION_SHELL` values via the part SECID, with section T1 as fallback. A question mark indicates unavailable thickness. Check the table and coverage before drawing engineering conclusions.
+
+The viewer keeps up to 12,000 elements (changes first, then context) and 12,000 moved nodes. A banner counts omissions and unresolved connectivity. This cap affects only the preview. For large assemblies, review individual includes with their required geometry where possible. Reports can embed unchanged geometry and part titles. Use `--no-3d` to omit the preview data. Changed coordinates can still appear in the table. CLI JSON stays unchanged. In Python, opt in with `compare(a, b, geometry=True)` to include the scene.
+
 ## How much of my deck is covered?
 
 ```sh
@@ -30,7 +55,7 @@ dynadiff --list-keywords > keyword-index.txt
 dynadiff baseline.k revised.key --tol 0.001 --json --coverage --strict > changes.json
 ```
 
-The 0.4.0 catalog includes **3,621 names** across dedicated readers, field layouts and presence-only flags. This counts aliases, option variants and directives. It is an inventory, not a count of verified solver implementations. See [keyword coverage](COVERAGE.md) for matching rules and limits.
+The keyword catalog includes **3,621 names** across dedicated readers, field layouts and presence-only flags. This counts aliases, option variants and directives. It is an inventory, not a count of verified solver implementations. See [keyword coverage](COVERAGE.md) for matching rules and limits.
 
 | Report mode | Comparison |
 | --- | --- |

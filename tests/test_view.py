@@ -82,6 +82,22 @@ class ViewTests(unittest.TestCase):
         self.assertEqual(beam["new"]["ids"], [1, 3])
         self.assertEqual(len(solid["old"]["p"]), 8)
 
+    def test_nested_component_sources(self):
+        with TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base/"assembly.k").write_text("*INCLUDE\nmesh.k\n*INCLUDE\nproperties.k\n")
+            (base/"properties.k").write_text("*PART\nRail\n10,1,1\n")
+            (base/"mesh.k").write_text("*NODE\n1,0,0,0\n2,1,0,0\n"
+                                      "*ELEMENT_BEAM\n1,10,1,2\n2,11,1,2\n")
+            deck = base/"root.k"
+            deck.write_text("*KEYWORD\n*INCLUDE\nassembly.k\n*END\n")
+            report = compare(deck, deck, geometry=True)
+            files = {item["old"]["pid"]: item["old"]["file"]
+                     for item in report["scene"]["items"]}
+            self.assertEqual(files, {10: "properties.k", 11: "mesh.k"})
+            self.assertEqual([i["depth"] for i in report["audit"]["baseline"]["includes"]],
+                             [0, 1, 2, 2])
+
     def test_cli(self):
         with TemporaryDirectory() as folder:
             for enabled in (False, True):

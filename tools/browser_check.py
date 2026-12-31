@@ -1,4 +1,5 @@
 """Optional browser smoke test. Uses only synthetic DynaDiff data."""
+import argparse
 from pathlib import Path
 import sys
 import tempfile
@@ -42,6 +43,19 @@ function check(ok,msg){if(!ok)throw Error(msg)}
 async function testMesh(){
   await next();
   check(document.documentElement.scrollWidth<=window.innerWidth,'mesh overflow');
+  const renderer=get('renderer').textContent;
+  get('toggleTree').click();await next();
+  check(document.documentElement.scrollWidth<=window.innerWidth,'tree overflow');
+  const roots=get('branches').children;
+  check(roots.length===2 && roots[0].textContent.includes('Mounting tab') &&
+    !roots[1].textContent.includes('Mounting tab'),'revision branches');
+  roots[0].querySelector('button').click();await next();
+  check(get('pid').options[0].textContent.includes('3 PIDs'),'isolate file');
+  const tabButton=Array.from(roots[0].querySelectorAll('button')).find(b=>b.textContent.includes('Mounting tab'));
+  tabButton.click();await next();
+  check(get('pid').value==='20','isolate tree leaf');
+  get('showAll').click();get('toggleTree').click();await next();
+  check(!get('pid').value && get('components').hidden,'tree reset');
   const start=mesh.toDataURL();
   get('topview').click();await next();
   check(mesh.toDataURL()!==start,'rotation');
@@ -74,6 +88,7 @@ async function testMesh(){
   check(mesh.toDataURL()!==tab,'zoom');
   get('show-removed').click();await next();
   check(mesh.toDataURL()===empty,'layer toggle');
+  check(renderer===get('renderer').textContent,'unexpected renderer change');
   document.title='DynaDiff checks passed';
 }
 testMesh().catch(err=>{document.title=String(err);throw err});
@@ -91,16 +106,31 @@ def fixture(mesh=False):
 
 if __name__ == "__main__":
     from playwright.sync_api import sync_playwright
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--require-webgl", action="store_true")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
-        browser = engine.chromium.launch()
-        for width, mesh in [(w, m) for w in (390, 1100) for m in (False, True)]:
+        browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas")]:
+            mesh = mode != "table"
             file.write_text(fixture(mesh), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
+            if mode == "canvas":
+                page.add_init_script("""
+                  const getContext=HTMLCanvasElement.prototype.getContext;
+                  HTMLCanvasElement.prototype.getContext=function(type,...args){
+                    return type==='webgl'?null:getContext.call(this,type,...args);
+                  };
+                """)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(file.as_uri())
             page.wait_for_function("document.title === 'DynaDiff checks passed'", timeout=5000)
+            if mesh:
+                renderer = page.locator("#renderer").text_content()
+                if mode == "canvas" or args.require_webgl:
+                    assert renderer == ("Canvas" if mode == "canvas" else "WebGL"), renderer
             if errors or page.title() != "DynaDiff checks passed":
                 raise AssertionError((width, errors, page.title()))
             page.close()

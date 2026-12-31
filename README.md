@@ -34,6 +34,10 @@ Open `rail.html` locally with JavaScript enabled. Exit 1 means differences were 
 
 **Component search (v0.6 work in progress)** — Type a PID or part of a name in **Find PID or part name**. The list searches both revisions of the preview, including removed parts. Select a result or press Enter for a single match. Press Escape in the search field to restore all parts. Try `mounting` in the rail example.
 
+**Component tree** — Open **Components** to browse Baseline and Candidate by nested include file and PID. A part appears under its defining file, or the element source if the part is missing. The number after each PID is the preview element count in that revision. Click a part or **Isolate file** to focus on its PIDs, including matching descendants. Search narrows the tree. Isolation applies across revisions, so switch the view to Baseline to see a removed part. **Show all parts** clears isolation.
+
+**Rendering** — The label beside **3D comparison** shows the active renderer. WebGL draws depth-tested shell and solid surfaces and picks the visible face at the cursor. Beams, movement vectors, outlines of previous geometry and selection highlights use a Canvas overlay and can be visible through surfaces. The viewer switches to Canvas if WebGL is unavailable or the context is lost. Both paths run offline.
+
 | Layer | What to inspect in this example |
 | --- | --- |
 | Blue · Modified | Nine shells connected to moved nodes. Connectivity, PID and part record edits also trigger this layer. |
@@ -45,7 +49,7 @@ Open `rail.html` locally with JavaScript enabled. Exit 1 means differences were 
 
 Layer totals count preview objects across both decks. One changed section can affect many shells. Purple takes priority over blue for overlapping changes. Toggle purple off to see the blue layer underneath. The table counts changed records independently.
 
-**Scope and limits** — The preview uses corner geometry from the core shell, two-endpoint beam and eight-node solid readers. It matches IDs and draws approximate depth-sorted faces. It does not reconstruct unsupported cards, apply solver defaults, render physical thickness or infer deformation. Explicit shell corner values take precedence over corresponding `*SECTION_SHELL` values via the part SECID, with section T1 as fallback. A question mark indicates unavailable thickness. Check the table and coverage before drawing engineering conclusions.
+**Scope and limits** — The preview uses corner geometry from the core shell, two-endpoint beam and eight-node solid readers. It matches IDs. The Canvas fallback approximates visibility by sorting faces by average depth. It does not reconstruct unsupported cards, apply solver defaults, render physical thickness or infer deformation. Explicit shell corner values take precedence over corresponding `*SECTION_SHELL` values via the part SECID, with section T1 as fallback. A question mark indicates unavailable thickness. Check the table and coverage before drawing engineering conclusions.
 
 The viewer keeps up to 12,000 elements (changes first, then context) and 12,000 moved nodes. A banner counts omissions and unresolved connectivity. This cap affects only the preview. For large assemblies, review individual includes with their required geometry where possible. Reports can embed unchanged geometry and part titles. Use `--no-3d` to omit the preview data. Changed coordinates can still appear in the table. CLI JSON stays unchanged. In Python, opt in with `compare(a, b, geometry=True)` to include the scene.
 
@@ -103,7 +107,7 @@ Run `python tools/benchmark.py --side 100` for a quick check. The generator crea
 
 The new version caches each relative filename and packs ordinary node and shell records during comparison. Both decks remain in memory. The results describe a regular grid with sparse changes. Performance on real vehicle assemblies and dense edits will vary.
 
-For an optional browser test, install Playwright and its Chromium browser in a development environment and run `python tools/browser_check.py`. The embedded checks cover search, weld filtering, reset and page width at 390 and 1100 pixels. Wide tables scroll inside the page.
+For an optional browser test, install Playwright and its Chromium browser in a development environment and run `python tools/browser_check.py`. The checks cover the tree, picking, layers, automatic rendering, forced Canvas fallback and table filters at 390 and 1100 pixels. Add `--require-webgl` to fail if the automatic path falls back. Software WebGL is sufficient for this check. Wide tables scroll inside the page.
 
 ## Interactive report
 

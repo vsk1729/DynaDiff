@@ -16,10 +16,10 @@ def build_scene(left, right, changes, expand, limit=12000):
 
     for deck in (left, right):
         mapping = {}
-        for (kind, pid), (data, _) in deck.items():
+        for (kind, pid), (data, source) in deck.items():
             if kind == "PART" or (kind.startswith("PART_") and "secid" in data):
                 section = deck.get(("SECTION_SHELL", data.get("secid")), ({},))[0]
-                mapping[pid] = (data, section)
+                mapping[pid] = (data, section, source)
         parts.append(mapping)
 
     def coord(deck, nid):
@@ -29,9 +29,9 @@ def build_scene(left, right, changes, expand, limit=12000):
         node = expand("NODE", record[0])
         return [node[k] for k in "xyz"]
 
-    def element(side, kind, data):
+    def element(side, kind, data, source):
         pid = data["pid"]
-        part, section = parts[side].get(pid, ({}, {}))
+        part, section, origin = parts[side].get(pid, ({}, {}, source))
         ids = [data.get(f"n{i}") for i in range(1, KINDS[kind]+1)]
         if kind == "ELEMENT_SHELL" and ids[3] in (None, 0, ids[2]):
             ids.pop()
@@ -40,7 +40,7 @@ def build_scene(left, right, changes, expand, limit=12000):
             for i in range(1, len(ids)+1):
                 name = f"t{i}"
                 t.append(data.get(name, section.get(name, section.get("t1"))))
-        return dict(pid=pid, title=part.get("title", ""), ids=ids, t=t)
+        return dict(pid=pid, file=origin.rsplit(":", 1)[0], title=part.get("title", ""), ids=ids, t=t)
 
     def locate(side, obj):
         obj["p"] = [coord((left, right)[side], nid) for nid in obj["ids"]]
@@ -50,8 +50,8 @@ def build_scene(left, right, changes, expand, limit=12000):
         if kind not in KINDS:
             continue
         a, b = (expand(kind, deck.get((kind, eid), ({},))[0]) for deck in (left, right))
-        old = element(0, kind, a) if a else None
-        new = element(1, kind, b) if b else None
+        old = element(0, kind, a, left[kind, eid][1]) if a else None
+        new = element(1, kind, b, right[kind, eid][1]) if b else None
         flags = []
         if not a or not b:
             flags.append("added" if b else "removed")
@@ -92,7 +92,16 @@ STYLE = """
 #model button,#model select{background:#203650;border:1px solid #455970;color:white;
 max-width:100%;min-width:0;font:13px system-ui;padding:7px 10px;margin:3px;border-radius:5px}
 #model button:hover{background:#38516c}#model h2{margin:0 auto 0 4px;font-size:16px}
-#mesh{display:block;width:100%;height:clamp(310px,46vh,620px);touch-action:none;cursor:grab;
+#workspace{display:flex;align-items:stretch}
+#components{width:245px;flex:none;background:#13263c;padding:8px;overflow:auto;max-height:clamp(310px,46vh,620px)}
+#components details{margin:0;padding:3px 0 3px 7px;background:transparent;border-left:1px solid #40566c;border-radius:0}
+#components summary{color:#9de4da;font-size:13px;overflow-wrap:anywhere}
+#components button{display:block;text-align:left;background:transparent;border:0;margin:1px;padding:5px;overflow-wrap:anywhere}
+#components button:hover,#components button[aria-pressed=true]{background:#315475}
+#components #showAll{color:#97ccff}
+#renderer{font:12px system-ui;color:#9de4da;margin-left:12px}
+@media(max-width:760px){#workspace{display:block}#components{width:100%;max-height:160px}}
+#mesh{display:block;min-width:0;width:100%;height:clamp(310px,46vh,620px);touch-action:none;cursor:grab;
 background:radial-gradient(ellipse at 50% 45%,#263d57,#14253a 85%)}
 #model label{margin:3px 10px 3px 0;font-size:13px;cursor:pointer}
 #model #partSearch{flex:0 1 175px;width:175px;margin:3px;padding:7px 10px;color:#142337;font:13px system-ui}
@@ -104,7 +113,7 @@ background:radial-gradient(ellipse at 50% 45%,#263d57,#14253a 85%)}
 
 PANEL = """
 <div id="model">
-<div class="bar"><h2>3D comparison</h2>
+<div class="bar"><h2>3D comparison<span id="renderer">Canvas</span></h2><button id="toggleTree" aria-expanded="false" aria-controls="components">Components</button>
 <select id="version" aria-label="Geometry version"><option>Overlay</option><option>Baseline</option><option>Candidate</option></select>
 <input id="partSearch" type="search" placeholder="Find PID or part name" aria-label="Find PID or part name" aria-controls="pid">
 <select id="pid" aria-label="Part"><option value="">All parts</option></select>
@@ -112,7 +121,10 @@ PANEL = """
 <button id="bigger" aria-label="Zoom in">+</button><button id="smaller" aria-label="Zoom out">−</button>
 <button id="full">Expand</button></div>
 <div id="missing" hidden></div>
-<canvas id="mesh" tabindex="0" aria-label="3D mesh. Use arrows to rotate and plus or minus to zoom."></canvas>
+<div id="workspace">
+<aside id="components" hidden aria-label="Component hierarchy">
+<button id="showAll">Show all parts</button><div id="branches"></div></aside>
+<canvas id="mesh" tabindex="0" aria-label="3D mesh. Use arrows to rotate and plus or minus to zoom."></canvas></div>
 <div id="layers" class="bar"></div>
 <div id="inspect" aria-live="polite">Select an element or a movement vector to inspect its IDs and values.</div>
 <div id="hint">Drag to rotate · Shift + drag to pan · Scroll to zoom · Dashed outlines show previous positions. Distances use deck units.</div>
@@ -134,8 +146,89 @@ const parts=Array.from(names).sort((a,b)=>a[0]-b[0]).map(([id,titles])=>{
   return {id,label,index:label.toLowerCase()};
 });
 const search=$('partSearch'), picker=$('pid');
+const tree=$('branches');
+let group=null, activeBranch=null;
+function resetGroup(){
+  if(group)picker.options[0].textContent='All parts';
+  group=null;
+  if(activeBranch)activeBranch.setAttribute('aria-pressed','false');
+  activeBranch=null;
+}
+function choose(ids,button){
+  resetGroup();
+  picker.value='';
+  if(ids.size===1)picker.value=String(ids.values().next().value);
+  else {
+    group=ids;
+    picker.options[0].textContent='File group · '+ids.size+' PIDs';
+  }
+  activeBranch=button;
+  button.setAttribute('aria-pressed','true');
+  fit();
+}
+function showAll(){
+  resetGroup();search.value='';picker.value='';filterParts();fit();
+}
+$('showAll').onclick=showAll;
+function renderTree(results){
+  tree.textContent='';
+  const labels=new Map(results.map(p=>[p.id,p.label]));
+  function action(parent,label,ids){
+    const b=document.createElement('button');
+    b.textContent=label;b.setAttribute('aria-pressed','false');
+    b.onclick=()=>choose(ids,b);parent.append(b);
+  }
+  for(const [side,revision] of [['old','baseline'],['new','candidate']]){
+    const folders=new Map(),stack=[];
+    for(const {path,depth} of d.audit[revision].includes){
+      const folder={path,children:[],pids:new Map(),ids:new Set()};
+      if(depth)stack[depth-1].children.push(folder);
+      stack[depth]=folder;folders.set(path,folder);
+    }
+    for(const item of scene.items){
+      const s=item[side];
+      if(!s||!labels.has(s.pid))continue;
+      const folder=folders.get(s.file)||stack[0];
+      folder.pids.set(s.pid,(folder.pids.get(s.pid)||0)+1);
+    }
+    function branch(folder,level){
+      const box=document.createElement('details'),title=document.createElement('summary');
+      box.append(title);box.open=level<2||!!search.value;
+      for(const child of folder.children){
+        const nested=branch(child,level+1);
+        if(child.ids.size)box.append(nested);
+        for(const id of child.ids)folder.ids.add(id);
+      }
+      for(const [id,count] of Array.from(folder.pids).sort((a,b)=>a[0]-b[0])){
+        folder.ids.add(id);
+        action(box,labels.get(id)+' · '+count,new Set([id]));
+      }
+      title.textContent=(level?'':(side==='old'?'Baseline · ':'Candidate · '))+folder.path;
+      if(folder.ids.size){
+        const row=document.createElement('div');
+        action(row,'Isolate file ('+folder.ids.size+' PIDs)',folder.ids);
+        box.insertBefore(row,title.nextSibling);
+      }
+      return box;
+    }
+    if(stack[0]){
+      const root=branch(stack[0],0);
+      if(stack[0].ids.size)tree.append(root);
+    }
+  }
+  if(!tree.childElementCount)tree.textContent='No matching components';
+}
+$('toggleTree').onclick=()=>{
+  const panel=$('components');
+  panel.hidden=!panel.hidden;
+  $('toggleTree').setAttribute('aria-expanded',String(!panel.hidden));
+  if(!panel.hidden&&!tree.childElementCount)renderTree(parts.filter(p=>p.index.includes(search.value.trim().toLowerCase())));
+  schedule();
+};
 function filterParts(){
   const query=search.value.trim().toLowerCase(), previous=picker.value;
+  const wasGroup=!!group;
+  resetGroup();
   const results=parts.filter(part=>part.index.includes(query));
   picker.length=1;
   picker.options[0].textContent=!query?'All parts':results.length?'All parts · '+results.length+(results.length===1?' match':' matches'):'No matching parts';
@@ -144,12 +237,13 @@ function filterParts(){
   picker.append(options);
   picker.disabled=!results.length;
   if(previous && results.some(part=>String(part.id)===previous))picker.value=previous;
-  if(previous!==picker.value)fit();
+  if(!$('components').hidden)renderTree(results);else tree.textContent='';
+  if(wasGroup||previous!==picker.value)fit();
 }
 search.oninput=filterParts;
 search.onkeydown=e=>{
-  if(e.key==='Enter' && picker.length===2){picker.selectedIndex=1;fit()}
-  if(e.key==='Escape'){e.preventDefault();search.value='';picker.selectedIndex=0;filterParts();fit()}
+  if(e.key==='Enter' && picker.length===2){resetGroup();picker.selectedIndex=1;fit()}
+  if(e.key==='Escape'){e.preventDefault();showAll()}
 };
 filterParts();
 for(const [key,color] of Object.entries(colors)){
@@ -162,7 +256,7 @@ for(const [key,color] of Object.entries(colors)){
 }
 const issues=Object.entries(scene.warnings).map(([k,v])=>v+' '+k);
 if(issues.length){$('missing').hidden=false;$('missing').textContent='Partial geometry · '+issues.join(' · ')}
-const matches=s=>s&&(!$('pid').value||String(s.pid)===$('pid').value);
+const matches=s=>s&&(group?group.has(s.pid):!picker.value||String(s.pid)===picker.value);
 let nodes;
 function fit(){
   const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
@@ -171,13 +265,112 @@ function fit(){
   for(const e of scene.items) for(const s of [e.old,e.new]) if(matches(s)){
     s.p.forEach(bound);s.ids.forEach(i=>nodes.add(i));
   }
-  for(const n of scene.vectors) if(!$('pid').value||nodes.has(n.id)){bound(n.old);bound(n.new)}
+  for(const n of scene.vectors) if((!group&&!picker.value)||nodes.has(n.id)){bound(n.old);bound(n.new)}
   center=lo.map((v,i)=>(v+hi[i])/2||0);
   extent=hi.map((v,i)=>Number.isFinite(v)?v-lo[i]:0);
   angle=.43;tilt=.55;zoom=1;dx=dy=0;clear();schedule()
 }
-function clear(){selected=null;$('inspect').textContent='Select an element or a movement vector to inspect its IDs and values.'}
+function clear(){batch=null;selected=null;$('inspect').textContent='Select an element or a movement vector to inspect its IDs and values.'}
 function schedule(){if(!frame) frame=requestAnimationFrame(drawScene)}
+function makeRenderer(){
+  const surface=document.createElement('canvas');
+  const gl=surface.getContext('webgl',{antialias:false,depth:true,alpha:true});
+  if(!gl||!gl.getContextAttributes().depth)return null;
+  surface.addEventListener('webglcontextlost',()=>{gpu=null;schedule()});
+  const program=gl.createProgram();
+  function shader(type,source){
+    const sh=gl.createShader(type);
+    gl.shaderSource(sh,source);gl.compileShader(sh);
+    if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(program,sh);gl.deleteShader(sh);
+  }
+  shader(gl.VERTEX_SHADER,`
+    attribute vec3 point, normal, tint, code;
+    uniform mat3 rotation;
+    uniform vec3 scale;
+    uniform vec2 offset;
+    uniform bool picking;
+    varying lowp vec3 color;
+    void main(){
+      vec3 p=rotation*point;
+      gl_Position=vec4(p*scale+vec3(offset,0.),1.);
+      float light=abs(dot(rotation*normal,vec3(.30,-.60,.74)));
+      color=picking?code:tint*(.62+.36*light);
+    }`);
+  shader(gl.FRAGMENT_SHADER,`
+    precision mediump float;
+    varying lowp vec3 color;
+    void main(){gl_FragColor=vec4(color,1.);}`);
+  gl.linkProgram(program);
+  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+  gl.useProgram(program);
+  const uniform=name=>gl.getUniformLocation(program,name);
+  const rotation=uniform('rotation'),scale=uniform('scale'),offset=uniform('offset'),picking=uniform('picking');
+  const buffer=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  ['point','normal','tint','code'].forEach((name,i)=>{
+    const loc=gl.getAttribLocation(program,name);
+    gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,48,i*12);
+  });
+  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);gl.disable(gl.DITHER);
+  let triangles=0,edges=0,objects=[],cached=null;
+  function upload(batch){
+    // Cache world coordinates relative to the fit centre to retain local precision.
+    if(cached===batch)return;
+    let tri=0,wire=0;
+    for(const {indices} of batch){tri+=(indices.length-2)*3;wire+=indices.length*2}
+    const data=new Float32Array((tri+wire)*12);
+    let a=0,b=tri*12;
+    objects=[];
+    for(const {e,s,color,indices} of batch){
+      const p=indices.map(i=>s.p[i].map((v,j)=>v-center[j]));
+      const u=p[1].map((v,i)=>v-p[0][i]),v=p[2].map((v,i)=>v-p[0][i]);
+      const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+      const length=Math.hypot(...n)||1, id=objects.push(e);
+      const code=[(id&255)/255,((id>>8)&255)/255,((id>>16)&255)/255];
+      const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255);
+      const face=[...n.map(x=>x/length),...rgb,...code],edge=[0,0,0,.12,.21,.33,...code];
+      for(let i=2;i<p.length;i++)for(const j of [0,i-1,i]){
+        data.set(p[j],a);data.set(face,a+3);a+=12;
+      }
+      for(let i=0;i<p.length;i++)for(const j of [i,(i+1)%p.length]){
+        data.set(p[j],b);data.set(edge,b+3);b+=12;
+      }
+    }
+    gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    triangles=tri;edges=wire;cached=batch;
+  }
+  function paint(pick){
+    gl.uniform1i(picking,pick?1:0);
+    gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);
+    gl.drawArrays(gl.TRIANGLES,0,triangles);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.drawArrays(gl.LINES,triangles,edges);
+    if(gl.getError()!==gl.NO_ERROR||gl.isContextLost())throw Error('WebGL drawing failed');
+  }
+  return {
+    draw(batch,rot,k,w,h){
+      if(surface.width!==canvas.width||surface.height!==canvas.height){
+        surface.width=canvas.width;surface.height=canvas.height;
+      }
+      gl.viewport(0,0,surface.width,surface.height);
+      upload(batch);
+      gl.uniformMatrix3fv(rotation,false,[...rot(1,0,0),...rot(0,1,0),...rot(0,0,1)]);
+      gl.uniform3f(scale,2*k/w,-2*k/h,-1/(Math.hypot(...extent)||1));
+      gl.uniform2f(offset,2*dx/w,-2*dy/h);
+      paint(false);ctx.drawImage(surface,0,0,w,h);
+    },
+    pick(x,y){
+      const pixel=new Uint8Array(4);
+      paint(true);
+      gl.readPixels(Math.floor(x),surface.height-1-Math.floor(y),1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+      return objects[pixel[0]+256*pixel[1]+65536*pixel[2]-1];
+    }
+  };
+}
+let gpu=null,batch=null;
+try{gpu=makeRenderer()}catch(err){console.warn(err)}
 function drawScene(){
   frame=null;const w=canvas.clientWidth,h=canvas.clientHeight,r=Math.min(2,window.devicePixelRatio||1);
   canvas.width=w*r;canvas.height=h*r;ctx.scale(r,r);targets=[];
@@ -190,21 +383,33 @@ function drawScene(){
     const v=rot(...p.map((x,i)=>x-center[i]));return [w/2+dx+scale*v[0],h/2+dy+scale*v[1],v[2]]
   }
   const mode=$('version').value,faces=[],ghosts=[];
-  function append(e,s,color,ghost){
-    if(!matches(s))return;
-    const pts=s.p.map(project);
-    const polygons=e.kind==='solid'?[[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]:[pts.map((_,i)=>i)];
-    for(const idx of polygons){
-      const p=idx.map(i=>pts[i]);
-      (ghost?ghosts:faces).push({p,e,color,z:p.reduce((a,v)=>a+v[2],0)/p.length});
+  if(!batch){
+    batch={mesh:[],lines:[],ghosts:[]};
+    function append(e,s,color,ghost){
+      if(!matches(s))return;
+      const polygons=e.kind==='solid'?[[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]:[s.p.map((_,i)=>i)];
+      const bucket=ghost?batch.ghosts:e.kind==='beam'?batch.lines:batch.mesh;
+      for(const indices of polygons)bucket.push({e,s,color,indices});
+    }
+    for(const e of scene.items){
+      const key=e.flags.find(f=>enabled.has(f));if(!key)continue;
+      const s=mode==='Baseline'?e.old:mode==='Candidate'?e.new:e.new||e.old;
+      append(e,s,colors[key],false);
+      if(mode==='Overlay'&&e.old&&e.new&&e.flags.includes('modified'))append(e,e.old,'#cfdeee',true);
     }
   }
-  for(const e of scene.items){
-    const key=e.flags.find(f=>enabled.has(f));if(!key)continue;
-    const s=mode==='Baseline'?e.old:mode==='Candidate'?e.new:e.new||e.old;
-    append(e,s,colors[key],false);
-    if(mode==='Overlay'&&e.old&&e.new&&e.flags.includes('modified'))append(e,e.old,'#cfdeee',true);
+  if(gpu&&batch.mesh.length){
+    try{gpu.draw(batch.mesh,rot,scale,w,h)}
+    catch(err){console.warn(err);gpu=null}
   }
+  $('renderer').textContent=gpu?'WebGL':'Canvas';
+  function projectFace({e,s,color,indices},dest){
+    const p=indices.map(i=>project(s.p[i]));
+    dest.push({p,e,color,z:p.reduce((a,v)=>a+v[2],0)/p.length});
+  }
+  if(!gpu||selected)for(const f of batch.mesh)if(!gpu||f.e===selected)projectFace(f,faces);
+  for(const f of batch.lines)projectFace(f,faces);
+  for(const f of batch.ghosts)projectFace(f,ghosts);
   faces.sort((a,b)=>a.z-b.z);
   for(const f of faces.concat(ghosts)){
     const {p,e,color}=f,ghost=color==='#cfdeee',line=p.length===2;
@@ -212,7 +417,7 @@ function drawScene(){
     for(const v of p.slice(1)) path.lineTo(v[0],v[1]);
     if(!line)path.closePath();
     ctx.setLineDash(ghost?[4,5]:[]);ctx.globalAlpha=ghost ? 0.52 : 1;
-    if(!line&&!ghost){
+    if(!gpu&&!line&&!ghost){
       const a=p[0],b=p[1],c=p[2],u=b.map((v,i)=>v-a[i]),v=c.map((t,i)=>t-a[i]);
       u[2]*=scale;v[2]*=scale;
       const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
@@ -220,11 +425,11 @@ function drawScene(){
       ctx.fillStyle=color;ctx.fill(path);ctx.fillStyle='rgba(4,17,32,'+(.38-.36*light)+')';ctx.fill(path);
     }
     ctx.lineWidth=selected===e?3:line?4:1;ctx.strokeStyle=selected===e?'white':line||ghost?color:'#142337';ctx.stroke(path);
-    if(!ghost)targets.push({e,path,line});
+    if(!ghost&&(!gpu||line))targets.push({e,path,line});
   }
   ctx.setLineDash([]);ctx.globalAlpha=1;
   if(enabled.has('moved'))for(const e of scene.vectors){
-    if($('pid').value&&!nodes.has(e.id))continue;
+    if((group||picker.value)&&!nodes.has(e.id))continue;
     const a=project(e.old),b=project(e.new),p=new Path2D();
     const end=mode==='Baseline'?a:b;
     if(mode==='Overlay'){p.moveTo(a[0],a[1]);p.lineTo(b[0],b[1]);p.moveTo(a[0]+3,a[1]);p.arc(a[0],a[1],3,0,7)}
@@ -239,13 +444,20 @@ function drawScene(){
     ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+a[0]*25,y+a[1]*25);ctx.stroke();
     ctx.fillText(s,x+a[0]*34-4,y+a[1]*34+4)
   });
-  if(!targets.length){ctx.fillStyle='white';ctx.fillText('No visible geometry',w/2-52,h/2)}
+  if(!targets.length&&!batch.mesh.length){ctx.fillStyle='white';ctx.fillText('No visible geometry',w/2-52,h/2)}
 }
 function inspect(x,y){
   const r=canvas.width/canvas.clientWidth;ctx.lineWidth=10;
   const hit=targets.slice().reverse().find(t=>t.line?ctx.isPointInStroke(t.path,x*r,y*r):ctx.isPointInPath(t.path,x*r,y*r));
-  clear();if(hit){
-    const e=selected=hit.e;
+  let e=hit&&hit.e;
+  if(!e&&gpu&&batch&&batch.mesh.length){
+    try{e=gpu.pick(x*r,y*canvas.height/canvas.clientHeight)}
+    catch(err){console.warn(err);gpu=null}
+  }
+  selected=null;
+  if(!e)clear();
+  if(e){
+    selected=e;
     const desc=s=>!s?'absent':'PID '+s.pid+' '+s.title+' · nodes '+s.ids.join(', ')+(s.t.length?' · t ['+s.t.map(t=>t==null?'?':t).join(', ')+']':'');
     $('inspect').textContent=e.kind?e.kind.toUpperCase()+' '+e.id+' · '+e.flags.join(', ')+' | '+desc(e.old)+' → '+desc(e.new):
       'NODE '+e.id+' · ['+e.old+'] → ['+e.new+'] · distance '+Number(e.distance.toPrecision(6));
@@ -268,7 +480,7 @@ canvas.onkeydown=e=>{
   if(e.key==='+'||e.key==='-') magnify(e.key==='+'?1.2:1/1.2);
   if(keys[e.key]){e.preventDefault();angle+=keys[e.key][0];tilt+=keys[e.key][1];schedule()}
 };
-$('home').onclick=fit;$('pid').onchange=fit;$('version').onchange=()=>{clear();schedule()};
+$('home').onclick=fit;picker.onchange=()=>{resetGroup();fit()};$('version').onchange=()=>{clear();schedule()};
 $('topview').onclick=()=>{angle=0;tilt=Math.PI/2;schedule()};
 $('sideview').onclick=()=>{angle=0;tilt=0;schedule()};
 $('bigger').onclick=()=>magnify(1.3);$('smaller').onclick=()=>magnify(1/1.3);

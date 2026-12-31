@@ -16,6 +16,11 @@ function set(id,value){
   get(id).dispatchEvent(new Event('input'));
 }
 check(get('count').textContent.includes('2 of 2'), 'initial count');
+get('coverage').open=true;
+check(get('audit').textContent.includes('weld-links.k'),'include tree');
+get('coverage').open=false;
+set('area','Connections');
+check(get('rows').children.length===3,'engineering area');
 set('kind','SPOTWELD_SOLID');
 check(get('rows').textContent.includes('#220')&&!get('rows').textContent.includes('#210'),'filter');
 set('query','missing');

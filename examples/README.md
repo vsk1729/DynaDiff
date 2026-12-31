@@ -1,12 +1,13 @@
 # Example provenance
 
-All eight keyword files in this folder were written from scratch for DynaDiff and are distributed under the [repository MIT license](../LICENSE). They contain invented values for software comparison tests. They contain no imported geometry, vehicle data, material calibrations or solver test decks.
+All keyword files under this folder were written from scratch for DynaDiff and are distributed under the [repository MIT license](../LICENSE). They contain invented values for software comparison tests. They contain no imported geometry, vehicle data, material calibrations or solver test decks.
 
 | Files | Origin and purpose |
 | --- | --- |
 | baseline.k, modified.k | Original four-node patch. One corner, part MID and section change. |
 | rail-a.k, rail-b.k, rail-nodes.k | Original seven-node comparison fixture for MAT24, curve, thickness and constrained weld changes. |
 | weld-a.k, weld-b.k, weld-links.k | Original nine-node fixture for two connectivity edits using illustrative MAT100 links. |
+| crash/base.k, crash/revised.k, crash/structure.k | Original partial impact setup for comparing controls, output requests, contact, rigid links, damage, sets, initial conditions and belt geometry. |
 
 The inline test fragments in tests/ and the grids created by tools/benchmark.py are also original and MIT licensed. The examples are intentionally incomplete solver inputs. Do not use their numerical values for design decisions.
 

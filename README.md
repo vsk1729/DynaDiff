@@ -1,42 +1,55 @@
 # DynaDiff
 
-Review changes between two LS-DYNA keyword decks by entity ID. DynaDiff shows before and after values and points to the source file and line on both sides. It runs locally with Python 3.10+ and has no runtime dependencies.
+Review LS-DYNA crash deck changes from the command line, Python or a self-contained HTML report. Compare a baseline with a design revision before you submit the next solver job. DynaDiff runs locally on Python 3.10+ with no runtime dependencies.
 
-## Try the example
+## Quick start
 
-From a checkout, run
-
-```sh
-python -m dynadiff examples/baseline.k examples/modified.k
-```
-
-The synthetic rail example contains three changes.
-
-| Entity | Field | Baseline | Modified |
-| --- | --- | ---: | ---: |
-| Node 3 | Z coordinate | 0 | 0.5 |
-| Part 10 | Material ID | 30 | 31 |
-| Shell section 20 | T1 through T4 | 1.2 | 1.5 |
-
-Exit code **1** is expected here. The examples are comparison fixtures and omit material definitions and solver controls.
-
-## Install and automate
+From a checkout on Windows, Linux or macOS, run
 
 ```sh
 python -m pip install .
-dynadiff old.k new.key --tol 0.001
-dynadiff old.k new.key --json --strict > changes.json
+dynadiff examples/crash/base.k examples/crash/revised.k --coverage --html review.html
 ```
 
-JSON contains a changes list and skipped keyword counts for each deck. Field values are ordered as `[before, after]`. A missing value is represented by null.
+Open `review.html` in a browser. The synthetic example returns **exit 1**, with 11 changed entities or blocks. Filter by **Contacts and walls** to review the interface and barrier. Expand **Comparison coverage and include tree** to inspect how each deck was read.
+
+| Review question | Example result |
+| --- | --- |
+| Did mass scaling change? | DT2MS changed from −1e−6 to −2e−6 |
+| Did the contact settings change? | Contact 50 changed FS from 0.18 to 0.22 and SOFT from 1 to 2 |
+| Which nodes changed in the sensor set? | Set 40 lost node 3 and gained node 4 |
+| Did restraint or damage inputs change? | Belt 501 changed SLEN from 25 to 26 and GISSMO 30 changed ECRIT from 0.21 to 0.23 |
+
+The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
+
+## How much of my deck is covered?
+
+```sh
+dynadiff --list-keywords CONTACT
+dynadiff --list-keywords > keyword-index.txt
+dynadiff baseline.k revised.key --tol 0.001 --json --coverage --strict > changes.json
+```
+
+The 0.4.0 catalog includes **3,621 names** across dedicated readers, field layouts and presence-only flags. This counts aliases, option variants and directives. It is an inventory, not a count of verified solver implementations. See [keyword coverage](COVERAGE.md) for matching rules and limits.
+
+| Report mode | Comparison |
+| --- | --- |
+| Core | Dedicated reader for mesh, part, curve, material, weld and include data |
+| Keyed | Field layout with ID, node pair, target/DOF or another explicit key |
+| Layout | Named fields or presence flags matched by occurrence within that keyword |
+| Text | Unrecognized or unmapped block compared by data line, preserving internal spacing |
+
+**Check the coverage before accepting a comparison.** A field label can be inaccurate if an optional record is omitted or a different solver release uses another layout. Strict mode returns 2 on text fallback. It does not certify solver equivalence.
+
+JSON `changes` contains entity identifiers, source locations, status and field values ordered as `[before, after]`. Missing values appear as null. Modified membership lists show only removals and additions. The `audit` object records keyword counts, fallback reasons and include hierarchy separately for both decks. The legacy `skipped` key counts blocks skipped by field parsing. Starting in 0.4, their text changes are also reported.
 
 | Exit | Meaning |
 | --- | --- |
-| 0 | No changes found in supported cards |
+| 0 | No differences detected under these comparison rules |
 | 1 | Differences detected |
-| 2 | Input error or skipped keywords in strict mode |
+| 2 | Input error or text fallback in strict mode |
 
-## Beam and solid spotwelds in 0.3.0
+## Beam and solid spotwelds
 
 ```sh
 python -m dynadiff examples/weld-a.k examples/weld-b.k --strict --html weld-review.html
@@ -47,14 +60,21 @@ The example changes beam 210 at both endpoints and solid 220 at N8. Exit code 1 
 DynaDiff resolves each element's PID through PART to its material and section after processing includes. A MAT_100 or MAT_SPOTWELD link identifies a weld candidate. The report distinguishes the common beam ELFORM 9 and solid ELFORM 1 combinations from cases requiring section review. See the [LS-DYNA R16 materials reference, MAT_100](https://lsdyna.ansys.com/wp-content/uploads/2025/04/LS-DYNA_Manual_Vol_II_R16.pdf#page=748). No external decks were copied.
 
 - Plain ELEMENT_BEAM records and single-line or two-line eight-node ELEMENT_SOLID records are compared by EID. Ordinary elements remain in the results under their original type. Missing part or material links prevent classification. ELFORM alone never identifies a weld.
-- Numeric short-format SECTION_BEAM, SECTION_SOLID and MAT_100 records support optional _TITLE. Other than the ID and section ELFORM, values are compared by card and slot. Do not rely on positional comparison for blank continuation lines or specialized variants.
+- Numeric short-format SECTION_BEAM, SECTION_SOLID and MAT_100 records support optional _TITLE. The first MAT100 line and section ELFORM have named fields. Further values are compared by card and slot. Do not rely on positional comparison for blank continuation lines or specialized variants.
 - A weld link on either side puts the change in the weld category. JSON includes the classification basis on both sides. Material coefficient changes appear at the material level. Node motion appears under NODE. This is an input comparison, without physical joint validation, clustering of multiple weld elements, or geometric matching across renumbered IDs.
 
 ## Data policy and validation
 
 All included input decks are original synthetic fixtures released under MIT. See [provenance and contribution rules](examples/README.md). Use only data you have permission to process. Keep restricted inputs and reports outside the repository.
 
-Run `python tools/benchmark.py --side 100` for a quick check. The generator creates a pair of temporary grids and verifies the exact two expected edits. A Linux Python 3.12 run with `--side 1000` compared 1,000,000 nodes and 998,001 shells per deck in 103.46 seconds, excluding generation, with 2,843.9 MiB process peak RSS. Timing and memory depend on hardware, Python and the number of changes. This measures sparse changes on a regular synthetic grid. Production vehicle assemblies remain unvalidated.
+Run `python tools/benchmark.py --side 100` for a quick check. The generator creates a pair of temporary grids and verifies the exact two expected edits. The table shows individual Linux runs with Python 3.12 and `--side 1000`. Each deck contains 1,000,000 nodes and 998,001 shells. Both versions detected exactly the two planted changes. Timing excludes grid generation.
+
+| Version | Comparison time | Peak process RSS |
+| --- | ---: | ---: |
+| 0.3.0 | 104.3 s | 2,845 MiB |
+| 0.4.0 | 21.0 s | 1,345 MiB |
+
+The new version caches each relative filename and packs ordinary node and shell records during comparison. Both decks remain in memory. The results describe a regular grid with sparse changes. Performance on real vehicle assemblies and dense edits will vary.
 
 For an optional browser test, install Playwright and its Chromium browser in a development environment and run `python tools/browser_check.py`. The embedded checks cover search, weld filtering, reset and page width at 390 and 1100 pixels. Wide tables scroll inside the page.
 
@@ -83,22 +103,13 @@ The synthetic rail comparison should return exit code **1** with four modificati
 - **Shell overrides** match `*ELEMENT_SHELL_THICKNESS` to ordinary shells by EID. Each connectivity record takes one continuation line with up to four corner thicknesses. Adding an override is a modification. Missing values remain distinct from section defaults.
 - **Spotwelds** match `*CONSTRAINED_SPOTWELD_ID` by WID on its own line followed by the weld record. Plain `*CONSTRAINED_SPOTWELD` uses an unordered node pair as a string ID. Reversing endpoints changes N1 and N2. Replacing an endpoint on an anonymous weld gives a removal and an addition. Duplicate pairs without IDs are errors. Filtered-force variants and weld failure simulation are outside this release.
 
-## Supported input
-
-- Matches nodes, four-entry shell connectivity, parts and shell sections by ID. Detects additions, removals and modifications. A renumbered ID appears as a removal and an addition.
-- Reads plain `*NODE`, `*ELEMENT_SHELL`, `*PART`, `*SECTION_SHELL` and `*SECTION_SHELL_TITLE`. Use standard short fixed-width cards or comma-separated fields. Supply a nonempty part title, both shell section cards and all four shell node entries.
-- Resolves simple `*INCLUDE` paths relative to the including file. Keep files within the top deck directory. Cycles, missing files and duplicate IDs within an entity type are errors.
-- Ignores comments, deck titles and entity ordering. Compares part and section titles. The absolute tolerance applies independently to X, Y and Z in deck units. Other fields use exact comparisons. Blank and explicit default values may differ.
-
-**Check coverage before interpreting a result.** Unknown keywords are skipped with a warning. Use `--strict` to fail on partial coverage. Contacts, parameter substitution, transformations and long format are unsupported. No solver defaults or referenced properties are evaluated. Input must be UTF-8. Both decks are held in memory. Start with small components.
-
 ## Python API
 
 ```python
 from dynadiff import compare
 
 report = compare("examples/baseline.k", "examples/modified.k", tol=0.001)
-print(report["skipped"])
+print(report["audit"]["candidate"]["coverage"])
 for change in report["changes"]:
     print(change["kind"], change["id"], change["fields"])
 ```
@@ -107,4 +118,4 @@ for change in report["changes"]:
 
 Run `python -m unittest discover -s tests -v`. Use synthetic or redistribution-approved fixtures for contributions.
 
-MIT licensed. See [LICENSE](LICENSE).
+MIT licensed. See [LICENSE](LICENSE) and [third-party notices](THIRD_PARTY.md) for the MIT-licensed PyDyna metadata.

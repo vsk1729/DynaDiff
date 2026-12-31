@@ -62,7 +62,7 @@ class Comparison(unittest.TestCase):
         args = [str(self.a), str(self.b)]
         stream = io.StringIO()
         with redirect_stdout(stream), redirect_stderr(io.StringIO()):
-            self.assertEqual(main(args + ["--json"]), 0)
+            self.assertEqual(main(args + ["--json"]), 1)
             self.assertEqual(json.loads(stream.getvalue())["skipped"]["baseline"], {"*MAT_999": 1})
             self.assertEqual(main(args + ["--strict"]), 2)
             with self.assertRaises(SystemExit):

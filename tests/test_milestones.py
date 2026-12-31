@@ -89,7 +89,7 @@ class EngineeringChanges(unittest.TestCase):
         out = io.StringIO()
         with redirect_stdout(out), redirect_stderr(io.StringIO()):
             self.assertEqual(main(args), 2)
-            self.assertEqual(json.loads(out.getvalue())["changes"][0]["id"], 1)
+            self.assertIn(1, [c["id"] for c in json.loads(out.getvalue())["changes"]])
             html = report.read_text(encoding="utf8")
             self.assertNotIn("</script><img>", html)
             self.assertIn("*CONTACT_UNKNOWN", html)

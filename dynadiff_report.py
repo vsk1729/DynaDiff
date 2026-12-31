@@ -31,12 +31,29 @@ td{font:14px/1.5 monospace;overflow-wrap:anywhere;min-width:94px}td:first-child{
 small{display:block;color:#55647a}#warning{background:#fff0c9;padding:12px;overflow-wrap:anywhere}
 #stats{align-items:stretch}td.modified,td.removed,td.added{white-space:nowrap}
 @media(max-width:620px){#stats div{flex:1 1 40%;padding:10px;font-size:13px}th,td{padding:9px}nav select{flex:1}nav input{flex-basis:100%}header>div,main{padding:16px 3%}}
+select{max-width:min(100%,285px)}
+details{background:white;margin:14px 4px;padding:12px 16px;border-radius:8px}
+summary{cursor:pointer;font-weight:bold;color:#2058a2}
+#audit{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+#audit div{min-width:0;overflow-wrap:anywhere}
+#audit p{margin:8px 0;font:14px/1.5 monospace}
+#audit ul{padding-left:18px;color:#335676;font-size:14px}
+#audit h3{margin:16px 0 4px}
+td:first-child{min-width:200px}td{max-width:340px;white-space:pre-wrap}
+td small{font:12px/1.5 system-ui,sans-serif}
+td.modified,td.removed,td.added{white-space:nowrap}
+@media(max-width:620px){select{max-width:100%}td:first-child{min-width:160px}nav select{min-width:130px}}
 </style>
 <header><div><b>DynaDiff</b> &nbsp; / &nbsp; LS-DYNA deck review
 <h1 id="files"></h1><span id="scope"></span></div></header>
 <main><noscript>Enable JavaScript to view this offline report.</noscript>
 <div id="stats"></div><p id="warning" hidden></p>
+<details id="coverage"><summary>Comparison coverage and include tree</summary>
+<p>Core uses dedicated readers. Keyed records match by ID or a combination of fields.
+Layout and text blocks match by occurrence within each keyword. Only changed members appear in set differences.</p>
+<div id="audit"></div></details>
 <nav><input type="search" id="query" aria-label="Search changes" placeholder="Search ID, field, value or file">
+<select id="area" aria-label="Engineering area"><option value="">All areas</option></select>
 <select id="kind" aria-label="Entity type"><option value="">All entities</option></select>
 <select id="status" aria-label="Change type"><option value="">All changes</option>
 <option>modified</option><option>added</option><option>removed</option></select>
@@ -54,13 +71,44 @@ function put(parent,tag,text,cls=''){
   node.textContent=text; node.className=cls; parent.append(node); return node;
 }
 el('files').textContent=d.old+' vs '+d.new;
-el('scope').textContent='Supported cards only · Node tolerance per axis '+d.tol+' in deck units';
+el('scope').textContent='Node tolerance per axis '+d.tol+' in deck units';
 const warnings=Object.entries(d.skipped).flatMap(([side,cards])=>
   Object.entries(cards).map(([key,n])=>side+' '+key+' × '+n));
 if(warnings.length){
   el('warning').hidden=false;
-  el('warning').textContent='Partial comparison. Skipped cards — '+warnings.join(', ');
+  el('warning').textContent='Review required. Text comparison only — '+warnings.join(', ');
 }
+for(const [side,a] of Object.entries(d.audit||{})){
+  const col=put(el('audit'),'div','');
+  put(col,'h3',side==='baseline'?'Baseline':'Candidate');
+  for(const [mode,cards] of Object.entries(a.coverage)){
+    const count=Object.values(cards).reduce((n,v)=>n+v,0);
+    if(!count) continue;
+    const sub=put(col,'details','');
+    put(sub,'summary',mode+' · '+count+' blocks');
+    const list=put(sub,'ul','');
+    for(const key of Object.keys(cards).sort()) if(cards[key]) put(list,'li','*'+key+' × '+cards[key]);
+  }
+  for(const [why,n] of Object.entries(a.reasons)) put(col,'small',why+' × '+n);
+  put(col,'h3','Includes');
+  for(const item of a.includes){
+    const line=put(col,'p',(item.depth?'↳ ':'')+item.path);
+    line.style.paddingLeft=Math.min(item.depth,6)*12+'px';
+  }
+}
+function area(k){
+  if(/SEATBELT|AIRBAG|SENSOR|RETRACTOR/.test(k)) return 'Restraints';
+  if(/SPOTWELD|CONSTRAINED|JOINT/.test(k)) return 'Connections';
+  if(/^(CONTACT|RIGIDWALL)/.test(k)) return 'Contacts and walls';
+  if(/^(BOUNDARY|LOAD|INITIAL)/.test(k)) return 'Loads and conditions';
+  if(/^(CONTROL|DAMPING|HOURGLASS)/.test(k)) return 'Solver controls';
+  if(/^(MAT_|EOS|SECTION|PART)/.test(k)) return 'Parts and materials';
+  if(k.startsWith('DATABASE')) return 'Output requests';
+  if(/^(NODE|ELEMENT)/.test(k)) return 'Mesh';
+  if(/^(SET|DEFINE|PARAMETER)/.test(k)) return 'Definitions and sets';
+  return 'Other';
+}
+for(const name of Array.from(new Set(d.changes.map(c=>area(c.kind)))).sort()) put(el('area'),'option',name);
 for(const s of ['total','modified','added','removed']){
   const box=put(el('stats'),'div',s==='total'?'Changed entities':s[0].toUpperCase()+s.slice(1),s);
   put(box,'strong',s==='total'?d.changes.length:d.changes.filter(c=>c.status===s).length);
@@ -70,7 +118,8 @@ let offset=0, matches=[];
 const size=50;
 function filter(){
   const q=el('query').value.toLowerCase().trim();
-  matches=d.changes.filter(c=>(!el('kind').value||el('kind').value===c.kind)
+  matches=d.changes.filter(c=>(!el('area').value||area(c.kind)===el('area').value)
+    &&(!el('kind').value||el('kind').value===c.kind)
     &&(!el('status').value||el('status').value===c.status)
     &&(!q||JSON.stringify(c).toLowerCase().includes(q)));
   offset=0; draw();
@@ -83,12 +132,13 @@ function draw(){
       const row=put(rows,'tr','');
       if(i===0){
         const entity=put(row,'td',c.kind+' #'+c.id); entity.rowSpan=fields.length;
+        if(c.mode) put(entity,'small',c.mode);
         if(c.weld) put(entity,'small',c.weld[0]===c.weld[1]?c.weld[0]:c.weld.map(x=>x||'—').join(' → '));
         put(row,'td',c.status,c.status).rowSpan=fields.length;
       }
-      put(row,'td',name);
+      put(row,'td', ['members','segments','ranges'].includes(name)&&c.status==='modified'?name+' (out / in)':name);
       values.forEach((v,j)=>{
-        const cell=put(row,'td',v===null?'—':Array.isArray(v)?v.join(', '):v);
+        const cell=put(row,'td',v===null?'—':Array.isArray(v)?v.map(x=>Array.isArray(x)?JSON.stringify(x):x).join(', '):v);
         const src=j?c.candidate:c.baseline;
         if(i===0&&src) put(cell,'small',src);
       });
@@ -96,11 +146,11 @@ function draw(){
   }
   el('count').textContent=matches.length?
     (offset+1)+'–'+Math.min(offset+size,matches.length)+' of '+matches.length+' entities':
-    d.changes.length?'No matching changes':'No changes in supported cards';
+    d.changes.length?'No matching changes':'No changes found in compared data';
   el('prev').disabled=offset===0; el('next').disabled=offset+size>=matches.length;
 }
-for(const id of ['query','kind','status']) el(id).oninput=filter;
-el('clear').onclick=()=>{for(const id of ['query','kind','status']) el(id).value='';filter()};
+for(const id of ['query','area','kind','status']) el(id).oninput=filter;
+el('clear').onclick=()=>{for(const id of ['query','area','kind','status']) el(id).value='';filter()};
 el('prev').onclick=()=>{offset-=size;draw()};
 el('next').onclick=()=>{offset+=size;draw()};
 filter();

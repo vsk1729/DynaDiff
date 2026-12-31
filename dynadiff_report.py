@@ -58,11 +58,35 @@ td.modified,td.removed,td.added{white-space:nowrap}
 #impactResult{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
 #impactResult>div{min-width:0;background:#f2f6fb;padding:2px 12px 10px;border-radius:6px;max-height:320px;overflow:auto}
 #impactResult details{padding:8px;background:white;margin:8px 0}
+#massReview{background:white;margin:16px 4px;padding:14px 18px;overflow-wrap:anywhere}
+#massReview h2{margin:0 0 4px;font-size:18px}
+#massStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin-top:10px}
+#massStats>div{padding:12px;background:#f1f5fa;border-radius:8px}
+#massStats>div:last-child{background:#e0f6f2;color:#085852}
+#massStats strong{font-size:21px}
+#massReview details{margin:8px 0 0;padding:8px 0;border-top:1px solid #d9e4ed;border-radius:0}
+#massReview select{margin:10px 0;max-width:100%}
+.massScroll{overflow:auto;max-height:360px;margin:6px 0}
+.massScroll td,.massScroll th{padding:8px;text-align:right;font-size:13px}
+.massScroll th{position:sticky;top:0}
+.massScroll td:first-child,.massScroll th:first-child{text-align:left;min-width:135px}
+#massWarning{background:#fff0c9;padding:12px;margin-top:8px;color:#693e00}
+#massWarning b{color:inherit;letter-spacing:normal}
 </style>
 <header><div><b>DynaDiff</b> &nbsp; / &nbsp; LS-DYNA deck review
 <h1 id="files"></h1><span id="scope"></span></div></header>
 <main><noscript>Enable JavaScript to view this offline report.</noscript>
 <div id="stats"></div><p id="warning" hidden></p>
+<section id="massReview" hidden>
+<h2>Mass, centre of gravity and inertia</h2><small id="massScope"></small>
+<div id="massWarning" hidden></div><div id="massStats"></div>
+<details open><summary>Mass properties by part or assembly</summary>
+<select id="massPart" aria-label="Mass properties for"><option value="">All supported contributions</option></select>
+<small>Global axes through each revision’s own CG. Change is candidate minus baseline.</small>
+<div id="massData"></div></details>
+<details id="massBreakdown"><summary>Part mass changes · largest absolute change first</summary></details>
+<details id="massMaterials"><summary>Structural mass by material and separate added mass</summary></details>
+</section>
 <section id="impact" hidden><h2>Engineering change impact</h2>
 <p id="reach"></p><select id="impactRoot" aria-label="Trace a changed definition"><option value="">All linked parts</option></select>
 <small id="impactFields"></small><div id="impactResult"></div>
@@ -116,6 +140,68 @@ for(const [side,a] of Object.entries(d.audit||{})){
     const line=put(col,'p',(item.depth?'↳ ':'')+item.path);
     line.style.paddingLeft=Math.min(item.depth,6)*12+'px';
   }
+}
+if(d.mass){
+  const m=d.mass,a=m.baseline,b=m.candidate,delta=m.delta;
+  const fmt=(x,sign=false)=>x==null?'N/A':(sign&&x>0?'+':'')+Number(x.toPrecision(7));
+  const kg=(v,sign=false)=>v==null?'N/A':fmt(v,sign)+' kg';
+  el('massReview').hidden=false;
+  el('massScope').textContent='Initial geometry estimate · input '+m.input_units+
+    ' · excludes solver mass scaling. Beam inertia uses a line model.';
+  if(m.partial){
+    const warning=el('massWarning');warning.hidden=false;
+    put(warning,'b','Partial coverage · compare supported contributions only');
+    for(const [side,v] of [['Baseline',a],['Candidate',b]]){
+      if(v.mass_kg==null)put(warning,'div',side+' · no supported positive mass');
+      if(v.fallback_blocks)put(warning,'div',side+' · '+v.fallback_blocks+' text-only blocks');
+      for(const [reason,issue] of Object.entries(v.issues)){
+        put(warning,'div',side+' · '+issue.count+' × '+reason+' · first #'+issue.first_id+' at '+issue.source);
+      }
+    }
+  }
+  for(const [name,v] of [['Baseline',a],['Candidate',b],['Change',delta]]){
+    const tile=put(el('massStats'),'div',name);
+    put(tile,'strong',kg(v.mass_kg,v===delta));
+    put(tile,'small',v===delta?(v.mass_percent==null?'Percentage unavailable':fmt(v.mass_percent,true)+'%'):
+      'Added mass '+kg(v.added_kg));
+  }
+  function table(parent,heading){
+    const wrap=put(parent,'div','','massScroll'),t=put(wrap,'table','');
+    const tr=put(put(t,'thead',''),'tr','');
+    for(const name of heading)put(tr,'th',name);
+    return put(t,'tbody','');
+  }
+  function line(body,cells){
+    const row=put(body,'tr','');
+    for(const text of cells)put(row,'td',text);
+  }
+  const selector=el('massPart');
+  const pids=Object.keys(delta.parts).sort((i,j)=>Math.abs(delta.parts[j].mass_kg)-Math.abs(delta.parts[i].mass_kg));
+  const parts=table(el('massBreakdown'),['Part','Baseline (kg)','Candidate (kg)','Change (kg)','Excluded A / B']);
+  for(const id of pids){
+    const x=a.parts[id],y=b.parts[id],name='PID '+id+' · '+((y||x).title||'Untitled');
+    selector.append(new Option(name,id));
+    line(parts,[name,x?fmt(x.mass_kg):'Absent',y?fmt(y.mass_kg):'Absent',
+      fmt(delta.parts[id].mass_kg,true),(x?x.excluded:0)+' / '+(y?y.excluded:0)]);
+  }
+  const mats=table(el('massMaterials'),['Material','Baseline (kg)','Candidate (kg)','Change (kg)']);
+  for(const mid of Object.keys(delta.materials_kg)){
+    line(mats,['MID '+mid,fmt(a.materials_kg[mid]||0),fmt(b.materials_kg[mid]||0),fmt(delta.materials_kg[mid],true)]);
+  }
+  line(mats,['Added mass',fmt(a.added_kg),fmt(b.added_kg),fmt(delta.added_kg,true)]);
+  function properties(){
+    const id=selector.value,rows=[a,b,delta].map(side=>id?side.parts[id]:side);
+    el('massData').textContent='';
+    const body=table(el('massData'),['Property','Baseline','Candidate','Change']);
+    const prop=(name,read)=>line(body,[name,...rows.map((v,i)=>v?fmt(read(v),i===2):'Absent')]);
+    prop('Mass (kg)',v=>v.mass_kg);
+    prop('Added mass (kg)',v=>v.added_kg);
+    for(const [i,label] of Array.from('XYZ').entries())prop('CG '+label+' (mm)',v=>v.cg_mm&&v.cg_mm[i]);
+    for(const [i,j] of [[0,0],[1,1],[2,2],[0,1],[0,2],[1,2]]){
+      prop('I'+'xyz'[i]+'xyz'[j]+' (kg·m²)',v=>v.inertia_kg_m2&&v.inertia_kg_m2[i][j]);
+    }
+  }
+  selector.onchange=properties;properties();
 }
 if(d.impact){
   const {roots,summary,untraced}=d.impact, picker=el('impactRoot');

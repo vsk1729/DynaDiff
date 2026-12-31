@@ -22,6 +22,34 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Mass, centre of gravity and inertia in v0.9.0
+
+Supply the **input mass and length units** for both decks. Omit `--mass-units` to skip the calculation. Units are never inferred. Both files must use the same units. Choose `tonne-mm`, `kg-mm`, `g-mm`, `kg-m`, `kg-cm`, `g-cm` or `lbm-in`. For example, density 7.85e-9 in the synthetic rail represents tonnes per cubic millimetre.
+
+```sh
+dynadiff examples/impact/base.k examples/impact/revised.k --mass-units tonne-mm --impact --html mass.html
+dynadiff examples/impact/base.k examples/impact/revised.k --mass-units tonne-mm --json > mass.json
+```
+
+Open **Mass properties by part or assembly** and select PID 11. In the rail example, increasing this zone from 1.2 to 1.8 mm adds 0.036126 kg. The assembly changes from 0.451677 to 0.487803 kg and its CG moves +5.150 mm along X. The mass change follows from the developed strip area times the thickness change and density. Exit 1 indicates a deck difference.
+
+- Outputs are mass in kg, global CG in mm and a symmetric inertia tensor in kg·m² about each revision's own CG in global axes. Off-diagonal entries are negative products of inertia. Changes are candidate minus baseline. Tensor changes compare the two centroidal tensors, each about its own centre.
+- The calculation uses the full parsed model independently of preview limits and node tolerance. Added or removed parts use zero for the absent side's mass. CG and inertia changes require two resolved centres. Material totals exclude added mass, which is reported separately.
+- In Python use `compare(a, b, mass_units="tonne-mm")["mass"]`. The `baseline`, `candidate` and `delta` objects include `mass_kg`, `cg_mm`, `inertia_kg_m2`, `added_kg`, `parts` keyed by PID and `materials_kg` keyed by MID. Inspect `partial`, each side's `issues`, `included` and `fallback_blocks` before using a delta. Unknown totals are null.
+
+### Calculation scope
+
+| Input | Estimate |
+| --- | --- |
+| Ordinary PART and material | Positive explicit RO via MID, and matching section via SECID. |
+| Three or four corner shells | Element corner thickness overrides its section value. Absent section corners use T1. Uniform parallelograms use a closed form. Other shells use 3 × 3 surface quadrature with interpolated thickness, local through-thickness inertia, average-thickness NLOC offset and MAREA as a sheet at the midsurface. Triangles repeat the last corner. Warped shells are approximate. |
+| Eight-node solids | Trilinear brick with 3 × 3 × 3 volume integration. Four-node tetrahedra with nodes 4–8 repeated use analytic volume moments. Nonpositive sampled Jacobians are rejected. |
+| Selected beams and trusses | Uniform line mass along the two end nodes. Explicit area for forms 2 and 3, or uniform explicit rectangular or circular dimensions for 1 and 9. Includes supported NSM. Cross-section rotary inertia is excluded. |
+| ELEMENT_MASS | Positive point masses at node coordinates. A missing PID is grouped under unassigned. |
+| Assembly | Combines element moments into part and model tensors via the parallel-axis theorem. |
+
+**Scope warning** — These are geometric estimates of supported initial inputs. They do not reproduce LS-DYNA mass lumping, solver mass scaling or inertia overrides. The partial-coverage banner flags excluded records, missing inputs and text fallback. Unsupported cases include distributed ELEMENT_MASS_PART, composite layups, explicit inertia cards and unhandled element families. A clean report still requires an independent coverage check. Validate against solver output before making engineering decisions.
+
 ## Engineering change impact in v0.8.0
 
 Use `--impact` to trace explicit references to changed definitions in both revisions. The option works with the terminal, JSON and offline reports. It adds no runtime dependencies. The standard comparison and exit codes are unchanged.

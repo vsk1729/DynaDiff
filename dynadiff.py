@@ -405,7 +405,8 @@ def read_deck(filename, *, audit=None, _compact=False):
     return entities, dict(skipped)
 
 
-def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False):
+def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False,
+            mass_units=None):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -452,6 +453,9 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     changes.sort(key=lambda c: (c["kind"], isinstance(c["id"], str), c["id"]))
     report = dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips),
                   audit=dict(baseline=old, candidate=new))
+    if mass_units is not None:
+        from dynadiff_mass import compare_mass
+        report["mass"] = compare_mass(left, right, mass_units, expand, report["skipped"])
     linked = None
     if impact:
         from dynadiff_impact import analyze
@@ -465,15 +469,18 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
 
 
 def main(argv=None):
+    from dynadiff_mass import UNITS, print_mass
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.8.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.9.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
+    parser.add_argument("--mass-units", choices=UNITS,
+                        help="compare mass, CG and inertia using these input mass-length units")
     parser.add_argument("--impact", action="store_true",
                         help="trace changed definitions to referencing records, parts and mesh")
     parser.add_argument("--preview-limit", type=int, default=12000, metavar="N",
@@ -499,7 +506,7 @@ def main(argv=None):
     try:
         result = compare(args.baseline, args.candidate, args.tol,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
-                         impact=args.impact)
+                         impact=args.impact, mass_units=args.mass_units)
         if args.html:
             from dynadiff_report import render
             html = render(result, args.baseline, args.candidate, args.tol)
@@ -519,6 +526,8 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if args.mass_units:
+            print_mass(result["mass"])
         if args.impact:
             trace = result["impact"]
             print(f"Impact review: {len(trace['roots'])} definitions, {trace['untraced']} other changes")

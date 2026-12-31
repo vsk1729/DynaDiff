@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dynadiff"
-version = "0.8.0"
+version = "0.9.0"
 description = "Review changes between LS-DYNA keyword decks by entity ID"
 requires-python = ">=3.10"
 readme = "README.md"
@@ -16,4 +16,4 @@ license-files = ["LICENSE", "LICENSE-PYDYNA"]
 dynadiff = "dynadiff:main"
 
 [tool.setuptools]
-py-modules = ["dynadiff", "dynadiff_report", "dynadiff_cards", "dynadiff_layouts", "dynadiff_view", "dynadiff_mesh", "dynadiff_impact"]
+py-modules = ["dynadiff", "dynadiff_report", "dynadiff_cards", "dynadiff_layouts", "dynadiff_view", "dynadiff_mesh", "dynadiff_impact", "dynadiff_mass"]

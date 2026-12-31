@@ -170,15 +170,41 @@ async function trace(index){
 """
 
 
-def fixture(mesh=False, impact=False):
+MASS_CHECKS = """
+const get=id=>document.getElementById(id);
+function check(ok,msg){if(!ok)throw Error(msg)}
+check(!get('massReview').hidden,'mass section');
+if(d.mass.partial){
+  check(!get('massWarning').hidden && get('massWarning').textContent.includes('ELEMENT_SEATBELT'),'exclusions');
+}else{
+  check(get('massWarning').hidden,'unexpected warning');
+  check(get('massStats').textContent.includes('+0.036125'),'mass delta');
+  const part=get('massPart');
+  part.value='11';part.dispatchEvent(new Event('change'));
+  check(get('massData').textContent.includes('Ixy') && get('massData').textContent.includes('198'),'part CG and inertia');
+  get('massBreakdown').open=true;
+  get('massMaterials').open=true;
+  check(get('massMaterials').textContent.includes('MID 31'),'materials');
+}
+check(document.documentElement.scrollWidth<=window.innerWidth,'mass overflow');
+document.title='DynaDiff checks passed';
+"""
+
+
+def fixture(mesh=False, impact=False, mass=None):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
     if mesh:
         a, b = folder/"view/base.k", folder/"view/revised.k"
     if impact:
         a, b = folder/"impact/base.k", folder/"impact/revised.k"
-    report = render(compare(a, b, geometry=mesh, impact=impact), a, b, 0)
-    return report.replace("</html>", "<script>" + (IMPACT_CHECKS if impact else MESH_CHECKS if mesh else CHECKS) + "</script></html>")
+    if mass:
+        example = "impact" if mass == "mass" else "crash"
+        a, b = folder/example/"base.k", folder/example/"revised.k"
+    result = compare(a, b, geometry=mesh, impact=impact, mass_units="tonne-mm" if mass else None)
+    report = render(result, a, b, 0)
+    checks = MASS_CHECKS if mass else IMPACT_CHECKS if impact else MESH_CHECKS if mesh else CHECKS
+    return report.replace("</html>", "<script>" + checks + "</script></html>")
 
 
 if __name__ == "__main__":
@@ -189,9 +215,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact")]:
-            mesh = mode != "table"
-            file.write_text(fixture(mesh, mode == "impact"), encoding="utf8")
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial")]:
+            mesh = mode not in ("table", "partial")
+            mass = mode if mode in ("mass", "partial") else None
+            file.write_text(fixture(mesh, mode == "impact", mass), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

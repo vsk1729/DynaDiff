@@ -36,6 +36,8 @@ Open `rail.html` locally with JavaScript enabled. Exit 1 means differences were 
 
 **Component tree** — Open **Components** to browse Baseline and Candidate by nested include file and PID. A part appears under its defining file, or the element source if the part is missing. The number after each PID is the preview element count in that revision. Click a part or **Isolate file** to focus on its PIDs, including matching descendants. Search narrows the tree. Isolation applies across revisions, so switch the view to Baseline to see a removed part. **Show all parts** clears isolation.
 
+**Clipping planes (phase 4)** — Open **Clipping planes** and drag a slider or enter a coordinate in deck units. Choose **Lower** to keep coordinates at or below the plane or **Upper** to keep those at or above it. Combine X, Y and Z to inspect a region. For example, isolate PID 20 in the rail demo and set X ≤ 34 to cut through the mounting tab. Uncheck an axis to pause it or click **Reset planes** to clear all three. Coordinates stay fixed across rotation, part isolation and revision switches. The range comes from the full preview. Clipping trims visible faces, beams and movement vectors without capping cut solids or changing the diff counts.
+
 **Rendering** — The label beside **3D comparison** shows the active renderer. WebGL draws depth-tested shell and solid surfaces and picks the visible face at the cursor. Beams, movement vectors, outlines of previous geometry and selection highlights use a Canvas overlay and can be visible through surfaces. The viewer switches to Canvas if WebGL is unavailable or the context is lost. Both paths run offline.
 
 | Layer | What to inspect in this example |

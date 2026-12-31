@@ -74,14 +74,38 @@ async function testMesh(){
   key('Enter');await next();
   check(picker.value==='20','isolate by title');
   const tab=mesh.toDataURL();
-  const rect=mesh.getBoundingClientRect();
-  for(const type of ['pointerdown','pointerup']){
-    mesh.dispatchEvent(new PointerEvent(type,{clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2}));
+  function pickCenter(){
+    const rect=mesh.getBoundingClientRect();
+    for(const type of ['pointerdown','pointerup']){
+      mesh.dispatchEvent(new PointerEvent(type,{clientX:rect.left+rect.width/2,clientY:rect.top+rect.height/2}));
+    }
   }
+  function plane(axis,value){
+    const field=get('pos'+axis);
+    field.value=value;field.dispatchEvent(new Event('change'));
+  }
+  get('cuts').open=true;
+  check(document.documentElement.scrollWidth<=window.innerWidth,'cut panel overflow');
+  plane('X',34);await next();
+  const slice=mesh.toDataURL();
+  check(slice!==tab && get('cutX').checked,'partial X cut');
+  pickCenter();
+  check(!get('inspect').textContent.includes('SHELL'),'cut side cannot be picked');
+  get('sideX').value='-1';get('sideX').onchange();await next();
+  pickCenter();
+  check(get('inspect').textContent.includes('SHELL 701'),'reverse plane picking');
+  plane('Y',-65);await next();
+  check(mesh.toDataURL()!==slice && get('cutY').checked,'second plane');
+  plane('Z',10);await next();
+  const clipped=mesh.toDataURL();
+  check(get('cutTitle').textContent.includes('3 active'),'three active planes');
+  get('resetCuts').click();get('cuts').open=false;await next();
+  check(mesh.toDataURL()===tab && !get('cutZ').checked,'reset cuts');
+  pickCenter();
   check(get('inspect').textContent.includes('SHELL 701'),'pick removed tab');
   get('version').value='Candidate';get('version').onchange();await next();
   const empty=mesh.toDataURL();
-  check(empty!==tab,'hide removed part');
+  check(empty!==tab && clipped===empty,'fully clipped tab and removed part');
   get('version').value='Baseline';get('version').onchange();await next();
   check(mesh.toDataURL()===tab,'restore baseline');
   get('bigger').click();await next();

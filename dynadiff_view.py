@@ -99,6 +99,11 @@ max-width:100%;min-width:0;font:13px system-ui;padding:7px 10px;margin:3px;borde
 #components button{display:block;text-align:left;background:transparent;border:0;margin:1px;padding:5px;overflow-wrap:anywhere}
 #components button:hover,#components button[aria-pressed=true]{background:#315475}
 #components #showAll{color:#97ccff}
+#cuts{background:#172b43;margin:0;padding:8px 18px;font-size:13px}
+#cuts summary{color:#9de4da}
+#cuts .cutRow{display:grid;grid-template-columns:42px 85px 1fr minmax(68px,18%);align-items:center;gap:4px}
+#cuts .cutRow label{margin:0}
+#cuts input[type=range],#cuts input[type=number]{width:100%;padding:5px;color:#142337;accent-color:#69daca}
 #renderer{font:12px system-ui;color:#9de4da;margin-left:12px}
 @media(max-width:760px){#workspace{display:block}#components{width:100%;max-height:160px}}
 #mesh{display:block;min-width:0;width:100%;height:clamp(310px,46vh,620px);touch-action:none;cursor:grab;
@@ -121,6 +126,9 @@ PANEL = """
 <button id="bigger" aria-label="Zoom in">+</button><button id="smaller" aria-label="Zoom out">−</button>
 <button id="full">Expand</button></div>
 <div id="missing" hidden></div>
+<details id="cuts"><summary id="cutTitle">Clipping planes</summary>
+<div id="cutRows"></div>
+<button id="resetCuts">Reset planes</button> Keep the indicated side in deck coordinates.</details>
 <div id="workspace">
 <aside id="components" hidden aria-label="Component hierarchy">
 <button id="showAll">Show all parts</button><div id="branches"></div></aside>
@@ -257,6 +265,68 @@ for(const [key,color] of Object.entries(colors)){
 const issues=Object.entries(scene.warnings).map(([k,v])=>v+' '+k);
 if(issues.length){$('missing').hidden=false;$('missing').textContent='Partial geometry · '+issues.join(' · ')}
 const matches=s=>s&&(group?group.has(s.pid):!picker.value||String(s.pid)===picker.value);
+// Clip in deck coordinates before projection, GPU upload and hit testing.
+const cuts=[];
+function clip(points,segment=false){
+  for(const {axis,sign,value} of cuts){
+    const out=[];
+    let a=segment?points[0]:points[points.length-1];
+    let da=sign*(a[axis]-value);
+    if(segment&&da<=0)out.push(a);
+    for(let i=segment?1:0;i<points.length;i++){
+      const b=points[i],db=sign*(b[axis]-value);
+      if((da<0&&db>0)||(da>0&&db<0)){
+        const t=da/(da-db);
+        out.push(a.map((v,j)=>j===axis?value:v+(b[j]-v)*t));
+      }
+      if(db<=0)out.push(b);
+      a=b;da=db;
+    }
+    if(out.length<(segment?2:3))return [];
+    points=out;
+  }
+  return points;
+}
+function inside(p){return cuts.every(c=>c.sign*(p[c.axis]-c.value)<=0)}
+function initCuts(lo,hi){
+  const rows=[];
+  function update(){
+    cuts.length=0;
+    for(const row of rows)if(row.on.checked)cuts.push(row);
+    $('cutTitle').textContent='Clipping planes'+(cuts.length?' · '+cuts.length+' active':'');
+    targets=[];clear();schedule();
+  }
+  for(const [axis,name] of Array.from('XYZ').entries()){
+    const div=document.createElement('div');
+    div.className='cutRow';
+    div.innerHTML='<label><input type="checkbox"> '+name+'</label>'+
+      '<select aria-label="Keep side of '+name+'"><option value="1">Lower</option><option value="-1">Upper</option></select>'+
+      '<input type="range" step="any" aria-label="'+name+' plane slider">'+
+      '<input type="number" step="any" aria-label="'+name+' plane coordinate">';
+    const [on,side,slider,number]=div.querySelectorAll('input,select');
+    on.id='cut'+name;number.id='pos'+name;side.id='side'+name;
+    const min=Number.isFinite(lo[axis])?lo[axis]:0,max=Number.isFinite(hi[axis])?hi[axis]:0;
+    slider.min=number.min=min;slider.max=number.max=max;
+    slider.disabled=min===max;
+    const row={axis,on,reset(){
+      on.checked=false;side.value='1';row.sign=1;
+      row.value=min/2+max/2;slider.value=number.value=row.value;
+    }};
+    row.reset();rows.push(row);
+    on.onchange=update;
+    side.onchange=()=>{row.sign=Number(side.value);on.checked=true;update()};
+    slider.oninput=()=>{
+      row.value=slider.valueAsNumber;number.value=row.value;on.checked=true;update();
+    };
+    number.onchange=()=>{
+      if(!Number.isFinite(number.valueAsNumber)){number.value=row.value;return}
+      row.value=Math.max(min,Math.min(max,number.valueAsNumber));
+      slider.value=number.value=row.value;on.checked=true;update();
+    };
+    $('cutRows').append(div);
+  }
+  $('resetCuts').onclick=()=>{rows.forEach(row=>row.reset());update()};
+}
 let nodes;
 function fit(){
   const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
@@ -266,6 +336,7 @@ function fit(){
     s.p.forEach(bound);s.ids.forEach(i=>nodes.add(i));
   }
   for(const n of scene.vectors) if((!group&&!picker.value)||nodes.has(n.id)){bound(n.old);bound(n.new)}
+  if(!$('cutRows').childElementCount)initCuts(lo,hi);
   center=lo.map((v,i)=>(v+hi[i])/2||0);
   extent=hi.map((v,i)=>Number.isFinite(v)?v-lo[i]:0);
   angle=.43;tilt=.55;zoom=1;dx=dy=0;clear();schedule()
@@ -389,7 +460,11 @@ function drawScene(){
       if(!matches(s))return;
       const polygons=e.kind==='solid'?[[0,1,2,3],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]]:[s.p.map((_,i)=>i)];
       const bucket=ghost?batch.ghosts:e.kind==='beam'?batch.lines:batch.mesh;
-      for(const indices of polygons)bucket.push({e,s,color,indices});
+      for(const indices of polygons){
+        if(!cuts.length){bucket.push({e,s,color,indices});continue}
+        const p=clip(indices.map(i=>s.p[i]),e.kind==='beam');
+        if(p.length)bucket.push({e,s:{p},color,indices:p.map((_,i)=>i)});
+      }
     }
     for(const e of scene.items){
       const key=e.flags.find(f=>enabled.has(f));if(!key)continue;
@@ -430,12 +505,22 @@ function drawScene(){
   ctx.setLineDash([]);ctx.globalAlpha=1;
   if(enabled.has('moved'))for(const e of scene.vectors){
     if((group||picker.value)&&!nodes.has(e.id))continue;
-    const a=project(e.old),b=project(e.new),p=new Path2D();
-    const end=mode==='Baseline'?a:b;
-    if(mode==='Overlay'){p.moveTo(a[0],a[1]);p.lineTo(b[0],b[1]);p.moveTo(a[0]+3,a[1]);p.arc(a[0],a[1],3,0,7)}
-    ctx.strokeStyle=selected===e?'white':colors.moved;ctx.lineWidth=2;ctx.stroke(p);
-    const dot=new Path2D();dot.arc(end[0],end[1],selected===e?7:5,0,7);ctx.fillStyle=ctx.strokeStyle;ctx.fill(dot);
-    targets.push({e,path:p,line:true},{e,path:dot,line:false});
+    const end=mode==='Baseline'?e.old:e.new;
+    ctx.strokeStyle=selected===e?'white':colors.moved;ctx.lineWidth=2;
+    if(mode==='Overlay'){
+      const segment=clip([e.old,e.new],true);
+      if(segment.length){
+        const [a,b]=segment.map(project),p=new Path2D();
+        p.moveTo(a[0],a[1]);p.lineTo(b[0],b[1]);
+        if(inside(e.old)){p.moveTo(a[0]+3,a[1]);p.arc(a[0],a[1],3,0,7)}
+        ctx.stroke(p);targets.push({e,path:p,line:true});
+      }
+    }
+    if(inside(end)){
+      const q=project(end),dot=new Path2D();
+      dot.arc(q[0],q[1],selected===e?7:5,0,7);ctx.fillStyle=ctx.strokeStyle;ctx.fill(dot);
+      targets.push({e,path:dot,line:false});
+    }
   }
   ctx.font='bold 12px sans-serif';
   ['X','Y','Z'].forEach((s,i)=>{

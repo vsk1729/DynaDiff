@@ -146,13 +146,39 @@ testMesh().catch(err=>{document.title=String(err);throw err});
 """
 
 
-def fixture(mesh=False):
+IMPACT_CHECKS = """
+const get=id=>document.getElementById(id), select=get('impactRoot');
+function check(ok,msg){if(!ok)throw Error(msg)}
+async function trace(index){
+  select.selectedIndex=index;select.dispatchEvent(new Event('change'));
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  return get('impactResult').textContent;
+}
+(async()=>{
+  check(!get('impact').hidden && select.options.length===5,'trace selector');
+  check((await trace(0)).includes('85 elements'),'unique total');
+  const curve=await trace(1);
+  check(curve.includes('71 elements') && curve.includes('LCSS') && curve.includes('SURFA'),'curve chain');
+  const image=get('mesh').toDataURL();
+  check((await trace(3)).includes('14 elements'),'section count');
+  check(get('mesh').toDataURL()!==image && get('contour').value==='impact','highlight');
+  check((await trace(4)).includes('BOUNDARY_SPC_SET'),'node set reference');
+  check(get('impactKey').textContent.includes('No linked mesh'),'no invented PID');
+  check(document.documentElement.scrollWidth<=window.innerWidth,'impact overflow');
+  document.title='DynaDiff checks passed';
+})().catch(e=>{document.title=String(e);throw e});
+"""
+
+
+def fixture(mesh=False, impact=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
     if mesh:
         a, b = folder/"view/base.k", folder/"view/revised.k"
-    report = render(compare(a, b, geometry=mesh), a, b, 0)
-    return report.replace("</html>", "<script>" + (MESH_CHECKS if mesh else CHECKS) + "</script></html>")
+    if impact:
+        a, b = folder/"impact/base.k", folder/"impact/revised.k"
+    report = render(compare(a, b, geometry=mesh, impact=impact), a, b, 0)
+    return report.replace("</html>", "<script>" + (IMPACT_CHECKS if impact else MESH_CHECKS if mesh else CHECKS) + "</script></html>")
 
 
 if __name__ == "__main__":
@@ -163,9 +189,9 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas")]:
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact")]:
             mesh = mode != "table"
-            file.write_text(fixture(mesh), encoding="utf8")
+            file.write_text(fixture(mesh, mode == "impact"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

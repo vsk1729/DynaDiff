@@ -6,12 +6,12 @@ from math import dist
 KINDS = {"ELEMENT_SHELL": 4, "ELEMENT_BEAM": 2, "ELEMENT_SOLID": 8}
 
 
-def build_scene(left, right, changes, expand, limit=12000):
+def build_scene(left, right, changes, expand, limit=12000, linked=None):
     """Keep changed elements before context. No geometric matching or interpolation."""
     moved = {c["id"] for c in changes if c["kind"] == "NODE" and
              c["status"] == "modified" and {"x", "y", "z"}.intersection(c["fields"])}
     counts = Counter()
-    context, edited, vectors = [], [], []
+    context, edited, affected, vectors = [], [], [], []
     parts = []
 
     for deck in (left, right):
@@ -76,6 +76,9 @@ def build_scene(left, right, changes, expand, limit=12000):
         if not flags:
             flags.append("context")
         pool = context if flags == ["context"] else edited
+        if pool is context and linked and ((old and old["pid"] in linked[0])
+                                           or (new and new["pid"] in linked[1])):
+            pool = affected
         if len(pool) >= limit:
             counts["omitted"] += 1
             continue
@@ -85,16 +88,18 @@ def build_scene(left, right, changes, expand, limit=12000):
         if old == new:
             new = old
         pool.append(dict(kind=kind[8:].lower(), id=eid, flags=flags, old=old, new=new))
-    counts["omitted"] += max(0, len(edited)+len(context)-limit)
+    counts["omitted"] += max(0, len(edited)+len(affected)+len(context)-limit)
     for nid in sorted(moved):
         if len(vectors) >= limit:
             break
         a, b = coord(0, nid), coord(1, nid)
         vectors.append(dict(id=nid, old=a, new=b, distance=dist(a, b)))
     counts["vectors omitted"] = len(moved)-len(vectors)
-    if not (edited or context or moved or counts["unresolved"]):
+    if not (edited or affected or context or moved or counts["unresolved"]):
         return None
-    return dict(items=edited+context[:limit-len(edited)], vectors=vectors,
+    edited.extend(affected[:limit-len(edited)])
+    edited.extend(context[:limit-len(edited)])
+    return dict(items=edited, vectors=vectors,
                 warnings={k: v for k, v in counts.items() if v})
 
 
@@ -150,6 +155,7 @@ PANEL = """
 <select id="contour"><option value="changes">Change type</option>
 <option value="old">Baseline thickness</option><option value="now">Candidate thickness</option>
 <option value="delta">Thickness change</option></select>
+<span id="impactKey" hidden style="color:#ffad49">Orange · linked PIDs in this preview</span>
 <div id="tLegend" hidden aria-live="polite"><span id="tCaption"></span><span id="tNA"></span>N/A
 <div id="tScale"><div id="tRamp"></div><div id="tLabels"><span id="tLow"></span><span id="tMid"></span><span id="tHigh"></span></div></div></div></div>
 <details id="cuts"><summary id="cutTitle">Clipping planes</summary>
@@ -397,6 +403,18 @@ function ramp(palette,t){
     return Math.round(a+(b-a)*weight).toString(16).padStart(2,'0');
   }).join('');
 }
+let impactPids=null;
+function linkedPart(e,mode){
+  if(!impactPids)return false;
+  return (mode!=='Candidate'&&e.old&&impactPids[0].has(e.old.pid))||
+         (mode!=='Baseline'&&e.new&&impactPids[1].has(e.new.pid));
+}
+function selectImpact(){
+  const root=d.impact.roots[$('impactRoot').value];
+  impactPids=['baseline','candidate'].map(side=>new Set(root?
+    (root[side]?root[side].pids:[]):d.impact.summary[side].parts.map(p=>p.pid)));
+  contour.value='impact';contour.onchange();
+}
 function fieldColor(e,key){
   if(contour.value==='changes')return colors[key];
   const data=values.get(e),v=data&&data[contour.value];
@@ -411,7 +429,8 @@ function describeT(e){
 contour.onchange=()=>{
   const field=contour.value,delta=field==='delta',palette=delta?signed:absolute;
   const min=delta?-span:low,max=delta?span:high;
-  $('tLegend').hidden=field==='changes';
+  $('tLegend').hidden=field==='changes'||field==='impact';
+  $('impactKey').hidden=field!=='impact';
   $('tScale').hidden=min>max;
   $('tCaption').textContent=min>max?'No usable shell values in preview':
     (delta?'Candidate minus baseline':field==='old'?'Baseline mean':'Candidate mean')+' · deck units';
@@ -570,7 +589,7 @@ function navigate(){
 function prepareDetail(mesh,budget){
   if(mesh.length<=30000)return mesh.length;
   let kept=0;
-  for(let i=0;i<mesh.length;i++)if(!mesh[i].e.flags.includes('context')){
+  for(let i=0;i<mesh.length;i++)if(mesh[i].linked||!mesh[i].e.flags.includes('context')){
     const face=mesh[i];mesh[i]=mesh[kept];mesh[kept++]=face;
   }
   const count=Math.min(budget,mesh.length-kept);
@@ -598,19 +617,24 @@ function drawScene(){
   const mode=$('version').value,faces=[],ghosts=[];
   if(!batch){
     batch={mesh:[],lines:[],ghosts:[]};
-    function append(e,s,color,ghost){
+    function append(e,s,color,ghost,linked=false){
       if(!matches(s))return;
       const bucket=ghost?batch.ghosts:e.kind==='beam'?batch.lines:batch.mesh;
-      for(const indices of shapes[s.p.length])bucket.push({e,s,color,indices});
+      for(const indices of shapes[s.p.length])bucket.push({e,s,color,indices,linked});
     }
     for(const e of scene.items){
       const key=e.flags.find(f=>enabled.has(f));if(!key)continue;
       const s=mode==='Baseline'?e.old:mode==='Candidate'?e.new:e.new||e.old;
-      append(e,s,fieldColor(e,key),false);
+      const impact=contour.value==='impact',linked=impact&&linkedPart(e,mode);
+      append(e,s,impact?(linked?'#ffad49':'#667b90'):fieldColor(e,key),false,linked);
       if(mode==='Overlay'&&e.old&&e.new&&e.flags.includes('modified'))append(e,e.old,'#cfdeee',true);
     }
     batch.detail=prepareDetail(batch.mesh,gpu?12000:6000);
     $('detailOption').hidden=batch.detail===batch.mesh.length;
+  }
+  if(contour.value==='impact'){
+    $('impactKey').textContent=batch.mesh.some(f=>f.linked)||batch.lines.some(f=>f.linked)?
+      'Orange · linked PIDs in this preview':'No linked mesh in this preview or filter';
   }
   const limit=moving&&$('autoDetail').checked?batch.detail:batch.mesh.length;
   const reduced=limit<batch.mesh.length;
@@ -777,6 +801,11 @@ $('sideview').onclick=()=>{angle=0;tilt=0;schedule()};
 $('bigger').onclick=()=>magnify(1.3);$('smaller').onclick=()=>magnify(1/1.3);
 $('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('model').requestFullscreen();
 if(!document.fullscreenEnabled)$('full').hidden=true;
+if(d.impact&&d.impact.roots.length){
+  contour.append(new Option('Linked parts','impact'));
+  $('impactRoot').addEventListener('change',selectImpact);
+  if(Object.values(d.impact.summary).some(v=>v.parts.length))selectImpact();
+}
 window.addEventListener('resize',schedule);document.addEventListener('fullscreenchange',schedule);fit();
 })();
 """

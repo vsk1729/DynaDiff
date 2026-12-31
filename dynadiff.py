@@ -405,7 +405,7 @@ def read_deck(filename, *, audit=None, _compact=False):
     return entities, dict(skipped)
 
 
-def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000):
+def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -452,9 +452,15 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     changes.sort(key=lambda c: (c["kind"], isinstance(c["id"], str), c["id"]))
     report = dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips),
                   audit=dict(baseline=old, candidate=new))
+    linked = None
+    if impact:
+        from dynadiff_impact import analyze
+        report["impact"] = analyze(left, right, changes)
+        linked = [{p["pid"] for p in revision["parts"]}
+                  for revision in report["impact"]["summary"].values()]
     if geometry:
         from dynadiff_view import build_scene
-        report["scene"] = build_scene(left, right, changes, expand, limit=preview_limit)
+        report["scene"] = build_scene(left, right, changes, expand, limit=preview_limit, linked=linked)
     return report
 
 
@@ -462,12 +468,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.7.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.8.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
+    parser.add_argument("--impact", action="store_true",
+                        help="trace changed definitions to referencing records, parts and mesh")
     parser.add_argument("--preview-limit", type=int, default=12000, metavar="N",
                         help="maximum preview elements and moved nodes each (default 12000)")
     parser.add_argument("--no-3d", action="store_true", help="omit mesh coordinates from the HTML viewer")
@@ -490,7 +498,8 @@ def main(argv=None):
         parser.error("provide baseline and candidate decks or --list-keywords")
     try:
         result = compare(args.baseline, args.candidate, args.tol,
-                         geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit)
+                         geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
+                         impact=args.impact)
         if args.html:
             from dynadiff_report import render
             html = render(result, args.baseline, args.candidate, args.tol)
@@ -510,6 +519,19 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if args.impact:
+            trace = result["impact"]
+            print(f"Impact review: {len(trace['roots'])} definitions, {trace['untraced']} other changes")
+            for side, summary in trace["summary"].items():
+                print(f"  {side}: {len(summary['parts'])} linked PIDs, {summary['elements']} elements")
+            for root in trace["roots"]:
+                print(f"  {root['kind']} {root['id']}")
+                for side in trace["summary"]:
+                    item = root[side]
+                    if item:
+                        refs = ", ".join(f"{x['kind']} {x['id']}.{x['field']}" for x in item["links"])
+                        print(f"    {side}: PIDs {item['pids']}, {item['elements']} elements, "
+                              f"references [{refs}]")
     if args.coverage:
         for side, audit in result["audit"].items():
             counts = ", ".join(f"{k}={sum(v.values())}" for k, v in audit["coverage"].items())

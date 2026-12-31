@@ -22,6 +22,35 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Engineering change impact in v0.8.0
+
+Use `--impact` to trace explicit references to changed definitions in both revisions. The option works with the terminal, JSON and offline reports. It adds no runtime dependencies. The standard comparison and exit codes are unchanged.
+
+```sh
+dynadiff examples/impact/base.k examples/impact/revised.k --impact --html impact.html
+dynadiff examples/impact/base.k examples/impact/revised.k --impact --json > impact.json
+```
+
+Exit 1 is expected. Open the HTML and select **DEFINE_CURVE 80** under **Engineering change impact**. Read the baseline and candidate paths side by side. **Linked parts** colours matching parts orange. Geometry mode determines whether the highlight uses baseline links, candidate links or their union in Overlay. Existing clipping, part and visibility filters still apply.
+
+| Changed definition in the synthetic rail | What to review |
+| --- | --- |
+| Curve 80 | MAT24 30 uses the curve in LCSS. Its parts 10 and 20 contain 71 shells together. |
+| MAT24 30 | The FAIL edit reaches the same 71 shells. Contact 50 references part 20 directly and part 10 through part set 90. |
+| Shell section 2 | The four thickness edits reach another 14 shells on part 11. |
+| Node set 40 | The set is used by BOUNDARY_SPC_SET. No part is inferred from shared nodes. |
+
+The total is **85 unique shells** per deck. The counts include all parsed core shells, beams and solids on a linked PID, even when geometry is omitted or a shell has explicit corner overrides. Five representative element IDs at most are listed per part. The preview prioritises edited elements, then linked parts, then other context.
+
+### Supported reference paths and limits
+
+- Keyed materials and material extensions using MID, sections using SECID, and parts with explicit properties. A definition with the same numeric ID in a different reference family does not by itself establish a link.
+- Positive literal curve references in MAT24 and MAT123 (LCSS/LCSR), MAT57 (LCID), GISSMO (LCSDG/LCREGD/LCSRS) and selected prescribed motions and loads. Review overloaded curve/table fields against your solver version.
+- Explicit SET_PART_LIST membership, contact sides with decoded SURFA/SURFB and explicit types 0–4, and selected node set links in supports, rigid bodies, extra nodes, rigid walls, loads and prescribed motions. A changed part list includes its members per revision. Following a single part through a set to a contact does not pull in sibling parts.
+- Read the trace as a review list. A title edit can have many references without changing physics. Results do not establish an effective property change, validate the model, estimate mass or predict a crash response. Review unsupported cards, parameters, generated memberships, implicit defaults, duplicate identifiers and ambiguous references manually. Only explicitly supported roots are traced. A missing link is inconclusive.
+
+Python callers can use `compare(a, b, impact=True, geometry=True)`. In JSON, `impact.roots` lists each changed definition and its source, PIDs, element count and reference edges for each side. A null side indicates an absent definition. `impact.summary` holds unique parts and counts per deck. `impact.untraced` counts changed records outside the supported root types. The ordinary change list remains available for all records.
+
 ## Interactive 3D comparison
 
 Try the original synthetic hat rail in a fresh report.

@@ -52,11 +52,23 @@ td:first-child{min-width:200px}td{max-width:340px;white-space:pre-wrap}
 td small{font:12px/1.5 system-ui,sans-serif}
 td.modified,td.removed,td.added{white-space:nowrap}
 @media(max-width:620px){select{max-width:100%}td:first-child{min-width:160px}nav select{min-width:130px}}
+#impact{padding:14px 18px;margin:16px 4px;background:white;overflow-wrap:anywhere}
+#impact h2{font-size:18px;margin:0 0 6px}#impact h3{font-size:15px;margin:10px 0}
+#impact p{margin:6px 0;font-size:14px}#impact select{max-width:100%;margin:6px 0}
+#impactResult{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
+#impactResult>div{min-width:0;background:#f2f6fb;padding:2px 12px 10px;border-radius:6px;max-height:320px;overflow:auto}
+#impactResult details{padding:8px;background:white;margin:8px 0}
 </style>
 <header><div><b>DynaDiff</b> &nbsp; / &nbsp; LS-DYNA deck review
 <h1 id="files"></h1><span id="scope"></span></div></header>
 <main><noscript>Enable JavaScript to view this offline report.</noscript>
 <div id="stats"></div><p id="warning" hidden></p>
+<section id="impact" hidden><h2>Engineering change impact</h2>
+<p id="reach"></p><select id="impactRoot" aria-label="Trace a changed definition"><option value="">All linked parts</option></select>
+<small id="impactFields"></small><div id="impactResult"></div>
+<small>Reference scope only. Counts include connected shell, beam and solid records across the deck.
+An explicit override can leave a linked element unchanged. Check comparison coverage for unsupported inputs.</small>
+</section>
 <details id="coverage"><summary>Comparison coverage and include tree</summary>
 <p>Core uses dedicated readers. Keyed records match by ID or a combination of fields.
 Layout and text blocks match by occurrence within each keyword. Only changed members appear in set differences.</p>
@@ -104,6 +116,49 @@ for(const [side,a] of Object.entries(d.audit||{})){
     const line=put(col,'p',(item.depth?'↳ ':'')+item.path);
     line.style.paddingLeft=Math.min(item.depth,6)*12+'px';
   }
+}
+if(d.impact){
+  const {roots,summary,untraced}=d.impact, picker=el('impactRoot');
+  el('impact').hidden=false;
+  el('reach').textContent=roots.length+' changed definitions · '+untraced+' changes outside trace scope';
+  for(const [i,root] of roots.entries()){
+    picker.append(new Option(root.kind+' '+root.id+' · '+root.status,i));
+  }
+  picker.disabled=!roots.length;
+  function review(){
+    const root=roots[picker.value], result=el('impactResult');
+    result.textContent='';
+    el('impactFields').textContent=root?'Changed fields · '+root.fields.join(', '):
+      'Totals count each PID once. Select a definition for its reference paths.';
+    for(const side of ['baseline','candidate']){
+      const col=put(result,'div',''),all=summary[side],item=root&&root[side];
+      const label=side==='baseline'?'Baseline':'Candidate';
+      if(root&&!item){put(col,'h3',label+' · definition absent');continue}
+      const ids=item?new Set(item.pids):null;
+      const parts=ids?all.parts.filter(p=>ids.has(p.pid)):all.parts;
+      put(col,'h3',label+' · '+parts.length+' PIDs · '+(item||all).elements.toLocaleString()+' elements');
+      if(item){
+        put(col,'small','Definition · '+item.source);
+        for(const link of item.links){
+          const row=put(col,'p',link.via.join(' ')+' → '+link.kind+' '+link.id+' · '+link.field.toUpperCase());
+          put(row,'small',link.source);
+        }
+        if(!parts.length&&!item.links.length)put(col,'p','No supported references found.');
+      }
+      if(parts.length){
+        const panel=put(col,'details','');
+        put(panel,'summary','Linked parts and sample element IDs');
+        panel.open=parts.length<=4;
+        for(const part of parts){
+          const line=put(panel,'p','PID '+part.pid+' · '+(part.title||'Untitled'));
+          put(line,'small',part.source||'Missing part definition');
+          put(line,'small',Object.entries(part.counts).map(([k,n])=>k.slice(8)+' × '+n).join(' · ')||'No supported mesh');
+          if(part.sample.length)put(line,'small','Sample · '+part.sample.map(([k,i])=>k.slice(8)+' '+i).join(', '));
+        }
+      }
+    }
+  }
+  picker.addEventListener('change',review);review();
 }
 function area(k){
   if(/SEATBELT|AIRBAG|SENSOR|RETRACTOR/.test(k)) return 'Restraints';

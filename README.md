@@ -32,6 +32,8 @@ python -m dynadiff examples/view/base.k examples/view/revised.k --html rail.html
 
 Open `rail.html` locally with JavaScript enabled. Exit 1 means differences were found. Drag to rotate, Shift-drag to pan and scroll to zoom. Use Fit to reset. Choose a part to isolate it and switch between Overlay, Baseline and Candidate. Click a face, beam or movement vector to inspect IDs and values in deck units.
 
+**Component search (v0.6 work in progress)** — Type a PID or part of a name in **Find PID or part name**. The list searches both revisions of the preview, including removed parts. Select a result or press Enter for a single match. Press Escape in the search field to restore all parts. Try `mounting` in the rail example.
+
 | Layer | What to inspect in this example |
 | --- | --- |
 | Blue · Modified | Nine shells connected to moved nodes. Connectivity, PID and part record edits also trigger this layer. |

@@ -95,6 +95,7 @@ max-width:100%;min-width:0;font:13px system-ui;padding:7px 10px;margin:3px;borde
 #mesh{display:block;width:100%;height:clamp(310px,46vh,620px);touch-action:none;cursor:grab;
 background:radial-gradient(ellipse at 50% 45%,#263d57,#14253a 85%)}
 #model label{margin:3px 10px 3px 0;font-size:13px;cursor:pointer}
+#model #partSearch{flex:0 1 175px;width:175px;margin:3px;padding:7px 10px;color:#142337;font:13px system-ui}
 #model input{min-width:0;width:14px;vertical-align:middle}
 #inspect,#hint,#missing{padding:0 18px 12px;font-size:13px;overflow-wrap:anywhere}
 #inspect{font:14px/1.5 monospace;color:white}#hint{color:#b0c8e2}#missing{color:#ffcf85}
@@ -105,6 +106,7 @@ PANEL = """
 <div id="model">
 <div class="bar"><h2>3D comparison</h2>
 <select id="version" aria-label="Geometry version"><option>Overlay</option><option>Baseline</option><option>Candidate</option></select>
+<input id="partSearch" type="search" placeholder="Find PID or part name" aria-label="Find PID or part name" aria-controls="pid">
 <select id="pid" aria-label="Part"><option value="">All parts</option></select>
 <button id="home">Fit</button><button id="topview">Top</button><button id="sideview">Side</button>
 <button id="bigger" aria-label="Zoom in">+</button><button id="smaller" aria-label="Zoom out">−</button>
@@ -123,10 +125,33 @@ const $=id=>document.getElementById(id), scene=d.scene, canvas=$('mesh'), ctx=ca
 const colors={modified:'#50b5ff',moved:'#ffda54',removed:'#ff6476',added:'#49dfad',thickness:'#c291ff',context:'#829cb5'};
 const enabled=new Set(Object.keys(colors)), names=new Map();
 let angle,tilt,zoom,dx,dy,center,extent,selected,targets=[],drag,frame;
-for(const item of scene.items) for(const s of [item.old,item.new]) if(s) names.set(s.pid,s.title);
-for(const [id,title] of Array.from(names).sort((a,b)=>a[0]-b[0])){
-  const opt=document.createElement('option');opt.value=id;opt.textContent=id+'  '+title;$('pid').append(opt);
+for(const item of scene.items) for(const s of [item.old,item.new]) if(s){
+  if(!names.has(s.pid))names.set(s.pid,new Set());
+  if(s.title)names.get(s.pid).add(s.title);
 }
+const parts=Array.from(names).sort((a,b)=>a[0]-b[0]).map(([id,titles])=>{
+  const label=id+'  '+Array.from(titles).join(' / ');
+  return {id,label,index:label.toLowerCase()};
+});
+const search=$('partSearch'), picker=$('pid');
+function filterParts(){
+  const query=search.value.trim().toLowerCase(), previous=picker.value;
+  const results=parts.filter(part=>part.index.includes(query));
+  picker.length=1;
+  picker.options[0].textContent=!query?'All parts':results.length?'All parts · '+results.length+(results.length===1?' match':' matches'):'No matching parts';
+  const options=document.createDocumentFragment();
+  for(const part of results)options.append(new Option(part.label,part.id));
+  picker.append(options);
+  picker.disabled=!results.length;
+  if(previous && results.some(part=>String(part.id)===previous))picker.value=previous;
+  if(previous!==picker.value)fit();
+}
+search.oninput=filterParts;
+search.onkeydown=e=>{
+  if(e.key==='Enter' && picker.length===2){picker.selectedIndex=1;fit()}
+  if(e.key==='Escape'){e.preventDefault();search.value='';picker.selectedIndex=0;filterParts();fit()}
+};
+filterParts();
 for(const [key,color] of Object.entries(colors)){
   const label=document.createElement('label'),box=document.createElement('input');
   box.type='checkbox';box.checked=true;box.style.accentColor=color;box.id='show-'+key;

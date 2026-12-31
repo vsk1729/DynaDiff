@@ -45,7 +45,20 @@ async function testMesh(){
   const start=mesh.toDataURL();
   get('topview').click();await next();
   check(mesh.toDataURL()!==start,'rotation');
-  get('pid').value='20';get('pid').onchange();await next();
+  const search=get('partSearch'), picker=get('pid');
+  function find(value){search.value=value;search.dispatchEvent(new Event('input'))}
+  function key(key){search.dispatchEvent(new KeyboardEvent('keydown',{key}))}
+  find('missing');
+  check(picker.disabled && picker.length===1,'no matching parts');
+  find('21');
+  check(picker.options[1].value==='21','PID search');
+  key('Enter');
+  check(picker.value==='21','isolate plate');
+  key('Escape');
+  check(picker.length===5 && !picker.value && !search.value,'restore all parts');
+  find('MoUntING');
+  key('Enter');await next();
+  check(picker.value==='20','isolate by title');
   const tab=mesh.toDataURL();
   const rect=mesh.getBoundingClientRect();
   for(const type of ['pointerdown','pointerup']){

@@ -1,0 +1,104 @@
+"""Self-contained HTML report. Deck data only enters the DOM as text."""
+import json
+from pathlib import Path
+
+
+def render(result, baseline, candidate, tol):
+    payload = dict(result, old=Path(baseline).name, new=Path(candidate).name, tol=tol)
+    safe = json.dumps(payload, allow_nan=False).replace("<", r"\u003c")
+    return TEMPLATE.replace("__REPORT__", safe)
+
+
+TEMPLATE = """<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>DynaDiff | Deck comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6f9;color:#172b43;font:15px/1.5 system-ui,sans-serif}
+main,header>div{max-width:1220px;margin:auto;padding:24px 4%}header{background:#13283f;color:white}
+b{color:#6de1cf;letter-spacing:2px}h1{font-size:clamp(20px,3vw,30px);margin:10px 0;overflow-wrap:anywhere}
+#stats,nav,footer{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+#stats div{background:white;padding:14px 18px;border-radius:8px;flex:1;border-top:3px solid #587089}
+strong{display:block;font-size:26px}#stats .added{border-color:#008467}#stats .removed{border-color:#be4147}
+#stats .modified{border-color:#276dc5}.added{color:#00684f}.removed{color:#a42c35}.modified{color:#2058a2}
+nav,footer{margin:20px 0}input,select,button{background:white;padding:10px;border:1px solid #bccbd9;
+border-radius:6px;color:inherit;font:inherit;max-width:100%}input{flex:1;min-width:180px}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}#count{margin-right:auto}
+section{overflow:auto;border-radius:8px;background:white}table{border-collapse:collapse;text-align:left;width:100%}
+th,td{padding:11px 14px;border-bottom:1px solid #e0e6ec;vertical-align:top}th{background:#e3ebf3}
+td{font:14px/1.5 monospace;overflow-wrap:anywhere;min-width:94px}td:first-child{min-width:175px}
+small{display:block;color:#55647a}#warning{background:#fff0c9;padding:12px;overflow-wrap:anywhere}
+</style>
+<header><div><b>DYNA DIFF</b> &nbsp; / &nbsp; LS-DYNA deck review
+<h1 id="files"></h1><span id="scope"></span></div></header>
+<main><noscript>Enable JavaScript to view this offline report.</noscript>
+<div id="stats"></div><p id="warning" hidden></p>
+<nav><input type="search" id="query" aria-label="Search changes" placeholder="Search ID, field, value or file">
+<select id="kind" aria-label="Entity type"><option value="">All entities</option></select>
+<select id="status" aria-label="Change type"><option value="">All changes</option>
+<option>modified</option><option>added</option><option>removed</option></select>
+<button id="clear">Reset</button></nav>
+<section><table><thead><tr><th>Entity / ID</th><th>Change</th><th>Field</th>
+<th>Baseline</th><th>Candidate</th></tr></thead><tbody id="rows"></tbody></table></section>
+<footer><span aria-live="polite" id="count"></span><button id="prev">Previous</button>
+<button id="next">Next</button></footer></main>
+<script type="application/json" id="data">__REPORT__</script>
+<script>
+const d=JSON.parse(document.getElementById('data').textContent);
+const el=id=>document.getElementById(id);
+function put(parent,tag,text,cls=''){
+  const node=document.createElement(tag);
+  node.textContent=text; node.className=cls; parent.append(node); return node;
+}
+el('files').textContent=d.old+' → '+d.new;
+el('scope').textContent='Supported cards only · Node tolerance per axis '+d.tol+' in deck units';
+const warnings=Object.entries(d.skipped).flatMap(([side,cards])=>
+  Object.entries(cards).map(([key,n])=>side+' '+key+' × '+n));
+if(warnings.length){
+  el('warning').hidden=false;
+  el('warning').textContent='Partial comparison. Skipped cards — '+warnings.join(', ');
+}
+for(const s of ['total','modified','added','removed']){
+  const box=put(el('stats'),'div',s==='total'?'Changed entities':s[0].toUpperCase()+s.slice(1),s);
+  put(box,'strong',s==='total'?d.changes.length:d.changes.filter(c=>c.status===s).length);
+}
+for(const kind of new Set(d.changes.map(c=>c.kind))) put(el('kind'),'option',kind);
+let offset=0, matches=[];
+const size=50;
+function filter(){
+  const q=el('query').value.toLowerCase().trim();
+  matches=d.changes.filter(c=>(!el('kind').value||el('kind').value===c.kind)
+    &&(!el('status').value||el('status').value===c.status)
+    &&(!q||JSON.stringify(c).toLowerCase().includes(q)));
+  offset=0; draw();
+}
+function draw(){
+  const rows=el('rows'); rows.replaceChildren();
+  for(const c of matches.slice(offset,offset+size)){
+    const fields=Object.entries(c.fields);
+    fields.forEach(([name,values],i)=>{
+      const row=put(rows,'tr','');
+      if(i===0){
+        put(row,'td',c.kind+' #'+c.id).rowSpan=fields.length;
+        put(row,'td',c.status,c.status).rowSpan=fields.length;
+      }
+      put(row,'td',name);
+      values.forEach((v,j)=>{
+        const cell=put(row,'td',v===null?'—':Array.isArray(v)?v.join(', '):v);
+        const src=j?c.candidate:c.baseline;
+        if(i===0&&src) put(cell,'small',src);
+      });
+    });
+  }
+  el('count').textContent=matches.length?
+    (offset+1)+'–'+Math.min(offset+size,matches.length)+' of '+matches.length+' entities':
+    d.changes.length?'No matching changes':'No changes in supported cards';
+  el('prev').disabled=offset===0; el('next').disabled=offset+size>=matches.length;
+}
+for(const id of ['query','kind','status']) el(id).oninput=filter;
+el('clear').onclick=()=>{for(const id of ['query','kind','status']) el(id).value='';filter()};
+el('prev').onclick=()=>{offset-=size;draw()};
+el('next').onclick=()=>{offset+=size;draw()};
+filter();
+</script></html>"""

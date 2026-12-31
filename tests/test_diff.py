@@ -58,12 +58,12 @@ class Comparison(unittest.TestCase):
                 compare(*self.decks(bad, "*NODE\n1,2,3,4"))
 
     def test_cli(self):
-        self.decks("*NODE\n1,0,0,0\n*MAT_024\n1,2", "*NODE\n1,0,0,0")
+        self.decks("*NODE\n1,0,0,0\n*MAT_999\n1,2", "*NODE\n1,0,0,0")
         args = [str(self.a), str(self.b)]
         stream = io.StringIO()
         with redirect_stdout(stream), redirect_stderr(io.StringIO()):
             self.assertEqual(main(args + ["--json"]), 0)
-            self.assertEqual(json.loads(stream.getvalue())["skipped"]["baseline"], {"*MAT_024": 1})
+            self.assertEqual(json.loads(stream.getvalue())["skipped"]["baseline"], {"*MAT_999": 1})
             self.assertEqual(main(args + ["--strict"]), 2)
             with self.assertRaises(SystemExit):
                 main(args + ["--tol", "-1"])

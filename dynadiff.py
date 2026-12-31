@@ -16,7 +16,7 @@ def fields(line, widths):
     for width in widths:
         fixed.append(line[pos:pos + width].strip())
         pos += width
-    if len(line) >= widths[0] and fixed[0] and all(
+    if len(line) >= widths[0] and all(
         len(s.split()) <= 1 for s in fixed
     ):
         if line[pos:].strip():
@@ -32,12 +32,68 @@ def real(value):
     return x
 
 
+MATERIALS = {"MAT_024", "MAT_24", "MAT_PIECEWISE_LINEAR_PLASTICITY"}
+BLOCKS = MATERIALS | {"DEFINE_CURVE", "SECTION_SHELL"}
+BUFFERED = BLOCKS | {k + "_TITLE" for k in BLOCKS} | {"PART"}
+WELDS = {"CONSTRAINED_SPOTWELD", "CONSTRAINED_SPOTWELD_ID"}
+SUPPORTED = BUFFERED | WELDS | {
+    "KEYWORD", "TITLE", "INCLUDE", "NODE", "ELEMENT_SHELL", "ELEMENT_SHELL_THICKNESS"
+}
+
+
+def numeric(line, names, width=10, required=(), integers=()):
+    names = names.split()
+    values = fields(line, [width] * len(names))
+    if len(values) > len(names) and any(values[len(names):]):
+        raise ValueError(f"unexpected fields after {names[-1]}")
+    data = {k: int(v) if k in integers else real(v)
+            for k, v in zip(names, values) if v}
+    for k in required:
+        if k not in data:
+            raise ValueError(f"missing {k}")
+    return data
+
+
+def material(rows):
+    if not 1 <= len(rows) <= 4:
+        raise ValueError("expected 1 to 4 MAT24 data lines")
+    data = numeric(rows[0], "mid ro e pr sigy etan fail tdel",
+                   required=("mid",), integers=("mid",))
+    if len(rows) > 1:
+        data.update(numeric(rows[1], "c p lcss lcsr vp", integers=("lcss", "lcsr")))
+    for prefix, row in zip(("eps", "ess"), rows[2:]):
+        data.update(numeric(row, " ".join(f"{prefix}{i}" for i in range(1, 9))))
+    return data.pop("mid"), data
+
+
+def curve(rows):
+    if len(rows) < 2:
+        raise ValueError("expected curve header and at least one point")
+    data = numeric(rows[0], "lcid sidr sfa sfo offa offo dattyp lcint",
+                   required=("lcid",), integers=("lcid",))
+    for i, row in enumerate(rows[1:], 1):
+        pair = numeric(row, "a o", 20, required=("a", "o"))
+        data[f"point[{i}]"] = [pair["a"], pair["o"]]
+    return data.pop("lcid"), data
+
+
+def shell(line):
+    names = "eid pid n1 n2 n3 n4".split()
+    data = numeric(line, " ".join(names), 8, required=names, integers=names)
+    return data.pop("eid"), data
+
+
+def spotweld(line):
+    return numeric(line, "n1 n2 sn ss n m tf ep", required=("n1", "n2"),
+                   integers=("n1", "n2"))
+
+
 def read_deck(filename):
     root = Path(filename).resolve().parent
     entities, skipped = {}, Counter()
 
     def add(kind, key, data, source):
-        index = kind, int(key)
+        index = kind, key if kind == "SPOTWELD_PAIR" else int(key)
         if index in entities:
             raise ValueError(f"duplicate {index}, first seen at {entities[index][1]}")
         entities[index] = data, source
@@ -51,7 +107,22 @@ def read_deck(filename):
             raise ValueError(f"missing file: {path}")
         card, rows, line_no = "", [], 0
 
+        pending = None
+
         def finish():
+            if pending is not None:
+                raise ValueError(f"missing continuation for *{card} at {pending[-1]}")
+            base = card.removesuffix("_TITLE")
+            if base in MATERIALS or base == "DEFINE_CURVE":
+                titled = base != card
+                if titled and not rows:
+                    raise ValueError("missing title")
+                parse = material if base in MATERIALS else curve
+                key, data = parse(rows[int(titled):])
+                if titled:
+                    data["title"] = rows[0].strip()
+                add("MAT_024" if base in MATERIALS else base, key, data, header)
+                return
             if card in ("PART", "SECTION_SHELL", "SECTION_SHELL_TITLE"):
                 titled = card != "SECTION_SHELL"
                 # PART has a title and one data card. Shells have two data cards.
@@ -82,6 +153,10 @@ def read_deck(filename):
             try:
                 for line_no, raw in enumerate(stream, 1):
                     line = raw.partition("$")[0].rstrip()
+                    # Preserve empty MAT24 card slots before inline EPS/ESS.
+                    if not line and not raw.strip() and card.removesuffix("_TITLE") in MATERIALS:
+                        if 1 <= len(rows) - int(card.endswith("_TITLE")) < 4:
+                            rows.append("")
                     if not line:
                         continue
                     source = f"{path.relative_to(root)}:{line_no}"
@@ -93,8 +168,7 @@ def read_deck(filename):
                             return
                         if card.startswith("KEYWORD") and card != "KEYWORD":
                             raise ValueError("unsupported *KEYWORD options")
-                        if card not in {"KEYWORD", "TITLE", "INCLUDE", "PART", "NODE",
-                                        "ELEMENT_SHELL", "SECTION_SHELL", "SECTION_SHELL_TITLE"}:
+                        if card not in SUPPORTED:
                             skipped["*" + card] += 1
                         continue
                     if card == "INCLUDE":
@@ -111,12 +185,28 @@ def read_deck(filename):
                                 data[name] = int(value)
                         add(card, f[0], data, source)
                     elif card == "ELEMENT_SHELL":
-                        f = fields(line, [8] * 6)
-                        if len(f) != 6:
-                            raise ValueError("expected EID PID N1 N2 N3 N4")
-                        add(card, f[0], dict(zip("pid n1 n2 n3 n4".split(),
-                                                map(int, f[1:]))), source)
-                    elif card in {"PART", "SECTION_SHELL", "SECTION_SHELL_TITLE"}:
+                        eid, data = shell(line)
+                        add(card, eid, data, source)
+                    elif card == "ELEMENT_SHELL_THICKNESS":
+                        if pending is None:
+                            pending = (*shell(line), source)
+                        else:
+                            eid, data, start = pending
+                            data.update(numeric(line, "t1 t2 t3 t4", 16, required=("t1",)))
+                            add("ELEMENT_SHELL", eid, data, start)
+                            pending = None
+                    elif card == "CONSTRAINED_SPOTWELD_ID":
+                        if pending is None:
+                            pending = (int(line.strip().rstrip(",")), source)
+                        else:
+                            wid, start = pending
+                            add("SPOTWELD", wid, spotweld(line), start)
+                            pending = None
+                    elif card == "CONSTRAINED_SPOTWELD":
+                        data = spotweld(line)
+                        pair = sorted((data["n1"], data["n2"]))
+                        add("SPOTWELD_PAIR", f"{pair[0]}-{pair[1]}", data, source)
+                    elif card in BUFFERED:
                         rows.append(line)
                     elif card in ("", "KEYWORD"):
                         raise ValueError("unexpected data outside a card")
@@ -159,10 +249,17 @@ def main(argv=None):
     parser.add_argument("candidate")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
+    parser.add_argument("--html", type=Path, metavar="REPORT.html",
+                        help="create a new offline interactive report")
     parser.add_argument("--strict", action="store_true", help="exit 2 for skipped keywords")
     args = parser.parse_args(argv)
     try:
         result = compare(args.baseline, args.candidate, args.tol)
+        if args.html:
+            from dynadiff_report import render
+            html = render(result, args.baseline, args.candidate, args.tol)
+            with args.html.open("x", encoding="utf-8") as output:
+                output.write(html)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     changes = result["changes"]

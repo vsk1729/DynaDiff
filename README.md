@@ -38,6 +38,10 @@ Open `rail.html` locally with JavaScript enabled. Exit 1 means differences were 
 
 **Clipping planes (phase 4)** — Open **Clipping planes** and drag a slider or enter a coordinate in deck units. Choose **Lower** to keep coordinates at or below the plane or **Upper** to keep those at or above it. Combine X, Y and Z to inspect a region. For example, isolate PID 20 in the rail demo and set X ≤ 34 to cut through the mounting tab. Uncheck an axis to pause it or click **Reset planes** to clear all three. Coordinates stay fixed across rotation, part isolation and revision switches. The range comes from the full preview. Clipping trims visible faces, beams and movement vectors without capping cut solids or changing the diff counts.
 
+**Shell thickness contours (phase 5)** — Under **Colour by**, choose **Baseline thickness**, **Candidate thickness** or **Thickness change**. The geometry selector remains independent. Try **Thickness change** on PID 11 in the rail demo. Fourteen shells increase from 1.2 to 1.8 (+0.6 deck units). Click a shell for the corner values, means and signed difference.
+
+Each shell gets the arithmetic mean of its resolved corner thicknesses. Missing, nonpositive or nonfinite corners make that mean unavailable. Grey indicates N/A, including beams, solids and shells missing from either revision for a difference. The absolute scale spans both revisions of the preview. The difference scale is symmetric about zero with blue for thinning, off-white for unchanged and red for thickening. Both scales stay fixed while filtering, isolating and clipping. Layer checkboxes still control visibility. Opposing corner edits can cancel in the mean, so check individual corners when reviewing tapered shells.
+
 **Rendering** — The label beside **3D comparison** shows the active renderer. WebGL draws depth-tested shell and solid surfaces and picks the visible face at the cursor. Beams, movement vectors, outlines of previous geometry and selection highlights use a Canvas overlay and can be visible through surfaces. The viewer switches to Canvas if WebGL is unavailable or the context is lost. Both paths run offline.
 
 | Layer | What to inspect in this example |
@@ -49,7 +53,7 @@ Open `rail.html` locally with JavaScript enabled. Exit 1 means differences were 
 | Purple · Thickness | Fourteen shells on PID 11 inherit a section edit. Click a shell for its corner values. |
 | Grey · Context | Hide surrounding mesh to focus on changes. |
 
-Layer totals count preview objects across both decks. One changed section can affect many shells. Purple takes priority over blue for overlapping changes. Toggle purple off to see the blue layer underneath. The table counts changed records independently.
+Layer totals count preview objects across both decks. One changed section can affect many shells. In **Change type**, purple takes priority over blue for overlapping changes. Toggle purple off to see the blue layer underneath. The table counts changed records independently.
 
 **Scope and limits** — The preview uses corner geometry from the core shell, two-endpoint beam and eight-node solid readers. It matches IDs. The Canvas fallback approximates visibility by sorting faces by average depth. It does not reconstruct unsupported cards, apply solver defaults, render physical thickness or infer deformation. Explicit shell corner values take precedence over corresponding `*SECTION_SHELL` values via the part SECID, with section T1 as fallback. A question mark indicates unavailable thickness. Check the table and coverage before drawing engineering conclusions.
 

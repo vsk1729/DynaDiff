@@ -104,6 +104,13 @@ max-width:100%;min-width:0;font:13px system-ui;padding:7px 10px;margin:3px;borde
 #cuts .cutRow{display:grid;grid-template-columns:42px 85px 1fr minmax(68px,18%);align-items:center;gap:4px}
 #cuts .cutRow label{margin:0}
 #cuts input[type=range],#cuts input[type=number]{width:100%;padding:5px;color:#142337;accent-color:#69daca}
+#tLegend{flex:1 1 240px;min-width:0;margin:0 8px;font-size:12px;color:#d3e1f0}
+#tRamp{height:9px;border-radius:3px;margin:3px 0}
+#tLabels{display:grid;grid-template-columns:1fr 1fr 1fr;overflow-wrap:anywhere}
+#tMid{text-align:center}#tHigh{text-align:right}
+#tNA{display:inline-block;width:10px;height:10px;background:#687688;margin:0 4px 0 12px}
+#layers.filterOnly label:not(.movement){color:#d3e1f0!important}
+#layers.filterOnly:before{content:"Visibility";margin-right:14px;font-size:13px}
 #renderer{font:12px system-ui;color:#9de4da;margin-left:12px}
 @media(max-width:760px){#workspace{display:block}#components{width:100%;max-height:160px}}
 #mesh{display:block;min-width:0;width:100%;height:clamp(310px,46vh,620px);touch-action:none;cursor:grab;
@@ -126,6 +133,12 @@ PANEL = """
 <button id="bigger" aria-label="Zoom in">+</button><button id="smaller" aria-label="Zoom out">−</button>
 <button id="full">Expand</button></div>
 <div id="missing" hidden></div>
+<div class="bar"><label for="contour">Colour by</label>
+<select id="contour"><option value="changes">Change type</option>
+<option value="old">Baseline thickness</option><option value="now">Candidate thickness</option>
+<option value="delta">Thickness change</option></select>
+<div id="tLegend" hidden aria-live="polite"><span id="tCaption"></span><span id="tNA"></span>N/A
+<div id="tScale"><div id="tRamp"></div><div id="tLabels"><span id="tLow"></span><span id="tMid"></span><span id="tHigh"></span></div></div></div></div>
 <details id="cuts"><summary id="cutTitle">Clipping planes</summary>
 <div id="cutRows"></div>
 <button id="resetCuts">Reset planes</button> Keep the indicated side in deck coordinates.</details>
@@ -259,6 +272,7 @@ for(const [key,color] of Object.entries(colors)){
   box.type='checkbox';box.checked=true;box.style.accentColor=color;box.id='show-'+key;
   const count=key==='moved'?scene.vectors.length:scene.items.filter(e=>e.flags.includes(key)).length;
   box.onchange=()=>{box.checked?enabled.add(key):enabled.delete(key);clear();schedule()};
+  if(key==='moved')label.className='movement';
   label.style.color=color;label.append(box, ' '+(key==='moved'?'Moved nodes':key[0].toUpperCase()+key.slice(1))+' '+count);
   $('layers').append(label);
 }
@@ -343,6 +357,57 @@ function fit(){
 }
 function clear(){batch=null;selected=null;$('inspect').textContent='Select an element or a movement vector to inspect its IDs and values.'}
 function schedule(){if(!frame) frame=requestAnimationFrame(drawScene)}
+// One scalar per shell. Keep the scale stable across revisions, filters and cuts.
+const contour=$('contour'), noValue='#687688';
+const absolute=['#4654af','#16b4a5','#ffe46b'], signed=['#3288ed','#f1f3ec','#e54d36'];
+function meanT(s){
+  if(!s||!s.t.length||!s.t.every(t=>Number.isFinite(t)&&t>0))return null;
+  return s.t.reduce((sum,t)=>sum+t/s.t.length,0);
+}
+function displayT(v,sign=false){
+  return v==null?'N/A':(sign&&v>0?'+':'')+Number(v.toPrecision(7));
+}
+const values=new Map();
+let low=Infinity,high=-Infinity,span=-1;
+for(const e of scene.items)if(e.kind==='shell'){
+  const old=meanT(e.old),now=meanT(e.new);
+  const delta=old==null||now==null?null:now-old;
+  values.set(e,{old,now,delta});
+  for(const t of [old,now])if(t!=null){low=Math.min(low,t);high=Math.max(high,t)}
+  if(delta!=null)span=Math.max(span,Math.abs(delta));
+}
+function ramp(palette,t){
+  const i=t<.5?0:1,weight=t*2-i;
+  return '#'+[1,3,5].map(j=>{
+    const a=parseInt(palette[i].slice(j,j+2),16),b=parseInt(palette[i+1].slice(j,j+2),16);
+    return Math.round(a+(b-a)*weight).toString(16).padStart(2,'0');
+  }).join('');
+}
+function fieldColor(e,key){
+  if(contour.value==='changes')return colors[key];
+  const data=values.get(e),v=data&&data[contour.value];
+  if(v==null)return noValue;
+  if(contour.value==='delta')return ramp(signed,span>0 ? .5+.5*v/span : .5);
+  return ramp(absolute,high>low?(v-low)/(high-low):.5);
+}
+function describeT(e){
+  const data=values.get(e);
+  return data?' | Mean t '+displayT(data.old)+' → '+displayT(data.now)+' · Change '+displayT(data.delta,true):'';
+}
+contour.onchange=()=>{
+  const field=contour.value,delta=field==='delta',palette=delta?signed:absolute;
+  const min=delta?-span:low,max=delta?span:high;
+  $('tLegend').hidden=field==='changes';
+  $('tScale').hidden=min>max;
+  $('tCaption').textContent=min>max?'No usable shell values in preview':
+    (delta?'Candidate minus baseline':field==='old'?'Baseline mean':'Candidate mean')+' · deck units';
+  $('tRamp').style.background=min===max?palette[1]:'linear-gradient(to right,'+palette.join(',')+')';
+  $('tLow').textContent=min===max?'':displayT(min);
+  $('tMid').textContent=displayT(delta?0:min/2+max/2);
+  $('tHigh').textContent=min===max?'':displayT(max,delta);
+  $('layers').classList.toggle('filterOnly',field!=='changes');
+  clear();schedule();
+};
 function makeRenderer(){
   const surface=document.createElement('canvas');
   const gl=surface.getContext('webgl',{antialias:false,depth:true,alpha:true});
@@ -360,13 +425,13 @@ function makeRenderer(){
     uniform mat3 rotation;
     uniform vec3 scale;
     uniform vec2 offset;
-    uniform bool picking;
+    uniform bool picking, contourMode;
     varying lowp vec3 color;
     void main(){
       vec3 p=rotation*point;
       gl_Position=vec4(p*scale+vec3(offset,0.),1.);
       float light=abs(dot(rotation*normal,vec3(.30,-.60,.74)));
-      color=picking?code:tint*(.62+.36*light);
+      color=picking?code:(contourMode?tint:tint*(.62+.36*light));
     }`);
   shader(gl.FRAGMENT_SHADER,`
     precision mediump float;
@@ -377,6 +442,7 @@ function makeRenderer(){
   gl.useProgram(program);
   const uniform=name=>gl.getUniformLocation(program,name);
   const rotation=uniform('rotation'),scale=uniform('scale'),offset=uniform('offset'),picking=uniform('picking');
+  const contourMode=uniform('contourMode');
   const buffer=gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
   ['point','normal','tint','code'].forEach((name,i)=>{
@@ -427,6 +493,7 @@ function makeRenderer(){
       }
       gl.viewport(0,0,surface.width,surface.height);
       upload(batch);
+      gl.uniform1i(contourMode,contour.value==='changes'?0:1);
       gl.uniformMatrix3fv(rotation,false,[...rot(1,0,0),...rot(0,1,0),...rot(0,0,1)]);
       gl.uniform3f(scale,2*k/w,-2*k/h,-1/(Math.hypot(...extent)||1));
       gl.uniform2f(offset,2*dx/w,-2*dy/h);
@@ -469,7 +536,7 @@ function drawScene(){
     for(const e of scene.items){
       const key=e.flags.find(f=>enabled.has(f));if(!key)continue;
       const s=mode==='Baseline'?e.old:mode==='Candidate'?e.new:e.new||e.old;
-      append(e,s,colors[key],false);
+      append(e,s,fieldColor(e,key),false);
       if(mode==='Overlay'&&e.old&&e.new&&e.flags.includes('modified'))append(e,e.old,'#cfdeee',true);
     }
   }
@@ -497,7 +564,8 @@ function drawScene(){
       u[2]*=scale;v[2]*=scale;
       const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
       const light=Math.abs((.3*n[0]-.6*n[1]+.74*n[2])/(Math.hypot(...n)||1));
-      ctx.fillStyle=color;ctx.fill(path);ctx.fillStyle='rgba(4,17,32,'+(.38-.36*light)+')';ctx.fill(path);
+      ctx.fillStyle=color;ctx.fill(path);
+      if(contour.value==='changes'){ctx.fillStyle='rgba(4,17,32,'+(.38-.36*light)+')';ctx.fill(path)}
     }
     ctx.lineWidth=selected===e?3:line?4:1;ctx.strokeStyle=selected===e?'white':line||ghost?color:'#142337';ctx.stroke(path);
     if(!ghost&&(!gpu||line))targets.push({e,path,line});
@@ -544,7 +612,7 @@ function inspect(x,y){
   if(e){
     selected=e;
     const desc=s=>!s?'absent':'PID '+s.pid+' '+s.title+' · nodes '+s.ids.join(', ')+(s.t.length?' · t ['+s.t.map(t=>t==null?'?':t).join(', ')+']':'');
-    $('inspect').textContent=e.kind?e.kind.toUpperCase()+' '+e.id+' · '+e.flags.join(', ')+' | '+desc(e.old)+' → '+desc(e.new):
+    $('inspect').textContent=e.kind?e.kind.toUpperCase()+' '+e.id+' · '+e.flags.join(', ')+' | '+desc(e.old)+' → '+desc(e.new)+describeT(e):
       'NODE '+e.id+' · ['+e.old+'] → ['+e.new+'] · distance '+Number(e.distance.toPrecision(6));
   }schedule()
 }

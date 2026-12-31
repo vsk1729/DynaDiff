@@ -57,6 +57,26 @@ async function testMesh(){
   get('showAll').click();get('toggleTree').click();await next();
   check(!get('pid').value && get('components').hidden,'tree reset');
   const start=mesh.toDataURL();
+  async function colour(value){
+    get('contour').value=value;get('contour').onchange();await next();
+    check(document.documentElement.scrollWidth<=window.innerWidth,'legend overflow');
+  }
+  await colour('old');
+  const before=mesh.toDataURL();
+  check(before!==start && get('tLow').textContent==='1.2' && get('tHigh').textContent==='1.8','shared range');
+  await colour('now');
+  check(mesh.toDataURL()!==before && get('tLow').textContent==='1.2','candidate contour');
+  await colour('delta');
+  check(get('tLow').textContent==='-0.6' && get('tMid').textContent==='0' &&
+    get('tHigh').textContent==='+0.6','signed contour scale');
+  const pixels=mesh.getContext('2d').getImageData(0,0,mesh.width,mesh.height).data;
+  function hasRGB(r,g,b){
+    for(let i=0;i<pixels.length;i+=4)if(pixels[i]===r&&pixels[i+1]===g&&pixels[i+2]===b)return true;
+    return false;
+  }
+  check(hasRGB(229,77,54)&&hasRGB(241,243,236)&&hasRGB(104,118,136),'increase, unchanged and N/A');
+  await colour('changes');
+  check(get('tLegend').hidden && mesh.toDataURL()===start,'restore change colours');
   get('topview').click();await next();
   check(mesh.toDataURL()!==start,'rotation');
   const search=get('partSearch'), picker=get('pid');
@@ -84,22 +104,26 @@ async function testMesh(){
     const field=get('pos'+axis);
     field.value=value;field.dispatchEvent(new Event('change'));
   }
+  await colour('delta');
   get('cuts').open=true;
   check(document.documentElement.scrollWidth<=window.innerWidth,'cut panel overflow');
   plane('X',34);await next();
   const slice=mesh.toDataURL();
+  check(get('tHigh').textContent==='+0.6','range after isolation and clipping');
   check(slice!==tab && get('cutX').checked,'partial X cut');
   pickCenter();
   check(!get('inspect').textContent.includes('SHELL'),'cut side cannot be picked');
   get('sideX').value='-1';get('sideX').onchange();await next();
   pickCenter();
-  check(get('inspect').textContent.includes('SHELL 701'),'reverse plane picking');
+  check(get('inspect').textContent.includes('SHELL 701') &&
+    get('inspect').textContent.includes('Change N/A'),'reverse plane picking and unmatched shell');
   plane('Y',-65);await next();
   check(mesh.toDataURL()!==slice && get('cutY').checked,'second plane');
   plane('Z',10);await next();
   const clipped=mesh.toDataURL();
   check(get('cutTitle').textContent.includes('3 active'),'three active planes');
   get('resetCuts').click();get('cuts').open=false;await next();
+  await colour('changes');
   check(mesh.toDataURL()===tab && !get('cutZ').checked,'reset cuts');
   pickCenter();
   check(get('inspect').textContent.includes('SHELL 701'),'pick removed tab');

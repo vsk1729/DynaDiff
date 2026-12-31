@@ -15,6 +15,9 @@ def render(result, baseline, candidate, tol):
         template = template.replace('<details id="coverage">', PANEL + '<details id="coverage">')
         template = template.replace("</script></html>", "</script>" + binary + "<script>" + DECODER + SCRIPT + "</script></html>")
     panels = []
+    if "contacts" in result:
+        import dynadiff_contact_view
+        panels.append(dynadiff_contact_view)
     if "welds" in result:
         import dynadiff_weld_view
         panels.append(dynadiff_weld_view)

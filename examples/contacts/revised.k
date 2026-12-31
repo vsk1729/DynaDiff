@@ -1,0 +1,22 @@
+$ Original MIT contact review. Synthetic comparison only.
+*KEYWORD
+*INCLUDE
+assembly.k
+*SET_PART_LIST
+90
+10,30
+*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID
+51,Rail to crossmember
+10,30,3,3
+0.24,0.18
+1,0.8
+2,0.15
+*SET_PART_LIST
+91
+10,12,30
+*CONTACT_AUTOMATIC_SINGLE_SURFACE_ID
+52,Front structure
+91,0,2,0
+0.15,0.10
+1,1
+*END

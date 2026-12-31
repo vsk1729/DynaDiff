@@ -22,6 +22,21 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Contact interaction review in v0.12.0
+
+```sh
+dynadiff examples/contacts/base.k examples/contacts/revised.k --contacts --strict --html contacts.html
+dynadiff examples/contacts/base.k examples/contacts/revised.k --contacts --json > contacts.json
+```
+
+Open **Contact interaction review**. Contact 50 has identical input lines in both revisions. Editing part set 90 removes PIDs 11 and 12 from its barrier interaction and adds PID 30. PID 12 remains in contact 52. Only PID 11 disappears from all explicit part selections. Filter by **Penalty** to see contact 51's SOFT, SOFSCL and SFSB edits alongside the friction changes. The original MIT comparison fragments are deliberately incomplete. Exit 1 indicates differences.
+
+- Use `compare(a, b, contacts=True)["contacts"]` for the same review in Python. Record matching follows keyword and ID, with occurrence matching flagged for anonymous or repeated records. A keyword or ID change can appear as a removal and addition. Indirect membership changes update the contact review independently of the ordinary change list. Existing exit codes and 3D preview limits are unchanged.
+- Explicit SURFA and SURFB types 0–4 use ordered segment node tuples, shell IDs, part sets, individual parts and node sets respectively. Lists use distinct members. Duplicate list entries, segment factors and other set field edits remain available in the ordinary diff. Triangles accept a missing, zero or repeated third node in the fourth slot. Supported positive generated ranges are inclusive and limited to 250,000 generated entries per set before deduplication.
+- Review each side's source, membership loss and gain, unresolved references and missing definitions. A missing definition is flagged separately from removal of an ID from a list. Undefined IDs remain in the declared counts. Missing or ambiguous sets, unsupported selectors and incompatible domains suppress affected membership deltas and deck-wide PID totals. Implicit all-part and exclusion selections are not expanded. Box filters are flagged and left unevaluated.
+- `lost_pids` and `gained_pids` compare the union of explicit PID selections. They do not include indirect coverage through nodes, segments or shell sets. For two resolved PID sides, potential pairs are oriented A → B and exclude equal PIDs. A supported single-surface selection with no B uses unordered distinct pairs within A. Counts are per contact. Up to ten examples per direction are shown. HTML previews up to 40 changed members per side and direction. JSON includes the full supported membership differences.
+- Friction and penalty filters group direct field changes on matched cards, including FS, FD, DC, SFSA, SFSB, SOFT and SOFSCL. Inspect the underlying cards for defaults, curves, specialized formulations and text fallback. This is a review of declared inputs only. It cannot establish actual surface proximity, activation, contact forces, penetration or solver coverage.
+
 ## Spotweld connectivity in v0.11.0
 
 ```sh

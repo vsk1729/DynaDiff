@@ -22,6 +22,20 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Material properties and curves in v0.10.0
+
+```sh
+dynadiff examples/materials/base.k examples/materials/revised.k --materials --html materials.html
+dynadiff examples/materials/base.k examples/materials/revised.k --materials --json > materials.json
+```
+
+Open the offline report and choose **MID 30 → LCSS**. At plastic strain 0.10, the synthetic stress changes from 450 to 480 in deck units. Although the curve ID changes from 80 to 81, the curves are paired by their role. Select **Candidate − baseline** and move the slider to inspect the signed difference at each shared-domain knot. Switch to **LCSR** for the rate multiplier or **MID 31** for the inline points. Changed cards appear first with a dot. Exit 1 means the decks differ.
+
+- Use `compare(a, b, materials=True)["materials"]` for the same data in Python. Cards are matched by parsed material type and MID. Each entry includes source locations, explicit PART IDs per side, input fields and linked curves. A change of material type appears as removal and addition. Field deltas are arithmetic differences for numeric inputs except known curve links. Treat changes to codes and other identifiers as categorical.
+- Links cover MAT_024 and MAT_123 LCSS and LCSR, MAT_057 LCID and MAT_ADD_DAMAGE_GISSMO LCSDG, LCREGD and LCSRS. Inline hardening points are used when LCSS is absent or zero. Simple unscaled LCSS DEFINE_TABLE rows match by exact numeric table value. No interpolation between rates is performed.
+- Ordinary DEFINE_CURVE inputs use `(X + OFFA) × SFA` and `(Y + OFFO) × SFO`. Omitted offsets and scales default to zero and one respectively. Zero scales, nonzero DATTYP, unresolved links and ambiguous table references are flagged. Only explicit points are reviewed. Check the comparison coverage for cards that fell back to text.
+- For two strictly increasing X series, the peak is the largest absolute vertical difference, with its sign and X retained. DynaDiff uses piecewise linear interpolation at the union of both sets of knots within their common interval. Ties use the first X. Missing, disjoint, single-point or non-increasing series have no peak. There is no extrapolation, unit conversion, solver resampling or constitutive response prediction. Use consistent deck units.
+
 ## Mass, centre of gravity and inertia in v0.9.0
 
 Supply the **input mass and length units** for both decks. Omit `--mass-units` to skip the calculation. Units are never inferred. Both files must use the same units. Choose `tonne-mm`, `kg-mm`, `g-mm`, `kg-m`, `kg-cm`, `g-cm` or `lbm-in`. For example, density 7.85e-9 in the synthetic rail represents tonnes per cubic millimetre.

@@ -14,6 +14,12 @@ def render(result, baseline, candidate, tol):
         template = template.replace("</style>", STYLE + "</style>")
         template = template.replace('<details id="coverage">', PANEL + '<details id="coverage">')
         template = template.replace("</script></html>", "</script>" + binary + "<script>" + DECODER + SCRIPT + "</script></html>")
+    if result.get("materials"):
+        from dynadiff_material_view import STYLE, PANEL, SCRIPT
+        template = template.replace("</style>", STYLE + "</style>")
+        anchor = '<section id="massReview" hidden>'
+        template = template.replace(anchor, PANEL + anchor)
+        template = template.replace("</script></html>", "</script><script>" + SCRIPT + "</script></html>")
     safe = json.dumps(payload, allow_nan=False).replace("<", r"\u003c")
     return template.replace("__REPORT__", safe)
 

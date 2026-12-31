@@ -2,6 +2,7 @@
 import argparse
 from collections import Counter
 import json
+from itertools import chain
 import math
 from pathlib import Path
 import sys
@@ -33,10 +34,13 @@ def real(value):
 
 
 MATERIALS = {"MAT_024", "MAT_24", "MAT_PIECEWISE_LINEAR_PLASTICITY"}
-BLOCKS = MATERIALS | {"DEFINE_CURVE", "SECTION_SHELL"}
+WELD_MATERIALS = {"MAT_100", "MAT_SPOTWELD"}
+SECTIONS = {"SECTION_BEAM", "SECTION_SOLID"}
+VOLUME_ELEMENTS = {"ELEMENT_BEAM", "ELEMENT_SOLID"}
+BLOCKS = MATERIALS | WELD_MATERIALS | SECTIONS | {"DEFINE_CURVE", "SECTION_SHELL"}
 BUFFERED = BLOCKS | {k + "_TITLE" for k in BLOCKS} | {"PART"}
 WELDS = {"CONSTRAINED_SPOTWELD", "CONSTRAINED_SPOTWELD_ID"}
-SUPPORTED = BUFFERED | WELDS | {
+SUPPORTED = BUFFERED | WELDS | VOLUME_ELEMENTS | {
     "KEYWORD", "TITLE", "INCLUDE", "NODE", "ELEMENT_SHELL", "ELEMENT_SHELL_THICKNESS"
 }
 
@@ -88,6 +92,44 @@ def spotweld(line):
                    integers=("n1", "n2"))
 
 
+def property_cards(rows, section):
+    """Keep optional property slots explicit without assuming solver defaults."""
+    if not rows:
+        raise ValueError("missing property card")
+    data = {}
+    for i, row in enumerate(rows, 1):
+        slots = fields(row, [10] * 8)
+        if len(slots) > 8:
+            raise ValueError("expected up to eight fields on property card")
+        if i == 1:
+            key = int(slots[0])
+        for j, value in enumerate(slots, 1):
+            if not value or (i, j) == (1, 1):
+                continue
+            name = "elform" if section and (i, j) == (1, 2) else f"card{i}.{j}"
+            data[name] = real(value)
+    return key, data
+
+
+def identify_welds(entities):
+    """Resolve links after includes so declaration order is immaterial."""
+    for (kind, _), (data, _) in entities.items():
+        if kind not in VOLUME_ELEMENTS:
+            continue
+        part = entities.get(("PART", data["pid"]))
+        if not part or ("MAT_100", part[0].get("mid")) not in entities:
+            continue
+        beam = kind == "ELEMENT_BEAM"
+        skey = ("SECTION_BEAM" if beam else "SECTION_SOLID", part[0].get("secid"))
+        section = entities.get(skey)
+        form = section[0].get("elform") if section else None
+        data["weld_mid"] = part[0]["mid"]
+        data["weld_secid"] = part[0].get("secid")
+        data["weld_elform"] = form
+        data["weld_basis"] = ("MAT100 + ELFORM" if form == (9 if beam else 1)
+                              else "MAT100 only - review section")
+
+
 def read_deck(filename):
     root = Path(filename).resolve().parent
     entities, skipped = {}, Counter()
@@ -113,6 +155,13 @@ def read_deck(filename):
             if pending is not None:
                 raise ValueError(f"missing continuation for *{card} at {pending[-1]}")
             base = card.removesuffix("_TITLE")
+            if base in WELD_MATERIALS or base in SECTIONS:
+                titled = base != card
+                key, data = property_cards(rows[int(titled):], base in SECTIONS)
+                if titled:
+                    data["title"] = rows[0].strip()
+                add("MAT_100" if base in WELD_MATERIALS else base, key, data, header)
+                return
             if base in MATERIALS or base == "DEFINE_CURVE":
                 titled = base != card
                 if titled and not rows:
@@ -184,6 +233,30 @@ def read_deck(filename):
                             if value:
                                 data[name] = int(value)
                         add(card, f[0], data, source)
+                    elif card == "ELEMENT_BEAM":
+                        names = "eid pid n1 n2 n3 rt1 rr1 rt2 rr2 local"
+                        data = numeric(line, names, 8, required=names.split()[:4],
+                                       integers=names.split())
+                        add(card, data.pop("eid"), data, source)
+                    elif card == "ELEMENT_SOLID":
+                        nodes = "n1 n2 n3 n4 n5 n6 n7 n8"
+                        if pending is None:
+                            names = "eid pid " + nodes
+                            data = numeric(line, names, 8, required=("eid", "pid"),
+                                           integers=names.split())
+                            eid = data.pop("eid")
+                            if len(data) == 1:
+                                pending = (eid, data, source)
+                            elif len(data) == 9:
+                                add(card, eid, data, source)
+                            else:
+                                raise ValueError("expected eight solid nodes")
+                        else:
+                            eid, data, start = pending
+                            data.update(numeric(line, nodes, 8, required=nodes.split(),
+                                                integers=nodes.split()))
+                            add(card, eid, data, start)
+                            pending = None
                     elif card == "ELEMENT_SHELL":
                         eid, data = shell(line)
                         add(card, eid, data, source)
@@ -217,6 +290,7 @@ def read_deck(filename):
     visit(Path(filename).resolve(), ())
     if not entities:
         raise ValueError(f"{filename}: no supported entities")
+    identify_welds(entities)
     return entities, dict(skipped)
 
 
@@ -227,9 +301,12 @@ def compare(baseline, candidate, tol=0.0):
     left, old_skips = read_deck(baseline)
     right, new_skips = read_deck(candidate)
     changes = []
-    for key in sorted(left.keys() | right.keys()):
+    # Only sort actual changes. Avoid constructing a union of millions of keys.
+    for key in chain(left, (k for k in right if k not in left)):
         before, a = left.get(key, ({}, None))
         after, b = right.get(key, ({}, None))
+        if a and b and before == after:
+            continue
         delta = {}
         for name in sorted(before.keys() | after.keys()):
             x, y = before.get(name), after.get(name)
@@ -238,8 +315,13 @@ def compare(baseline, candidate, tol=0.0):
             delta[name] = [x, y]
         if delta:
             status = "added" if not a else "removed" if not b else "modified"
-            changes.append(dict(kind=key[0], id=key[1], status=status,
-                                baseline=a, candidate=b, fields=delta))
+            change = dict(kind=key[0], id=key[1], status=status,
+                          baseline=a, candidate=b, fields=delta)
+            if "weld_mid" in before or "weld_mid" in after:
+                change["kind"] = key[0].replace("ELEMENT_", "SPOTWELD_")
+                change["weld"] = [v.get("weld_basis") for v in (before, after)]
+            changes.append(change)
+    changes.sort(key=lambda c: (c["kind"], c["id"]))
     return dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips))
 
 
@@ -269,6 +351,8 @@ def main(argv=None):
         print(f"{len(changes)} changed entities in supported cards")
         for c in changes:
             detail = ", ".join(f"{k} {x} -> {y}" for k, (x, y) in c["fields"].items())
+            if "weld" in c:
+                detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
     if any(result["skipped"].values()):

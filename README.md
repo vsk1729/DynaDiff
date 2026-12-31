@@ -36,7 +36,29 @@ JSON contains a changes list and skipped keyword counts for each deck. Field val
 | 1 | Differences detected |
 | 2 | Input error or skipped keywords in strict mode |
 
-## Interactive report in 0.2.0
+## Beam and solid spotwelds in 0.3.0
+
+```sh
+python -m dynadiff examples/weld-a.k examples/weld-b.k --strict --html weld-review.html
+```
+
+The example changes beam 210 at both endpoints and solid 220 at N8. Exit code 1 means differences were found. Open the HTML locally and filter by SPOTWELD_BEAM or SPOTWELD_SOLID.
+
+DynaDiff resolves each element's PID through PART to its material and section after processing includes. A MAT_100 or MAT_SPOTWELD link identifies a weld candidate. The report distinguishes the common beam ELFORM 9 and solid ELFORM 1 combinations from cases requiring section review. See the [LS-DYNA R16 materials reference, MAT_100](https://lsdyna.ansys.com/wp-content/uploads/2025/04/LS-DYNA_Manual_Vol_II_R16.pdf#page=748). No external decks were copied.
+
+- Plain ELEMENT_BEAM records and single-line or two-line eight-node ELEMENT_SOLID records are compared by EID. Ordinary elements remain in the results under their original type. Missing part or material links prevent classification. ELFORM alone never identifies a weld.
+- Numeric short-format SECTION_BEAM, SECTION_SOLID and MAT_100 records support optional _TITLE. Other than the ID and section ELFORM, values are compared by card and slot. Do not rely on positional comparison for blank continuation lines or specialized variants.
+- A weld link on either side puts the change in the weld category. JSON includes the classification basis on both sides. Material coefficient changes appear at the material level. Node motion appears under NODE. This is an input comparison, without physical joint validation, clustering of multiple weld elements, or geometric matching across renumbered IDs.
+
+## Data policy and validation
+
+All included input decks are original synthetic fixtures released under MIT. See [provenance and contribution rules](examples/README.md). Use only data you have permission to process. Keep restricted inputs and reports outside the repository.
+
+Run `python tools/benchmark.py --side 100` for a quick check. The generator creates a pair of temporary grids and verifies the exact two expected edits. A Linux Python 3.12 run with `--side 1000` compared 1,000,000 nodes and 998,001 shells per deck in 103.46 seconds, excluding generation, with 2,843.9 MiB process peak RSS. Timing and memory depend on hardware, Python and the number of changes. This measures sparse changes on a regular synthetic grid. Production vehicle assemblies remain unvalidated.
+
+For an optional browser test, install Playwright and its Chromium browser in a development environment and run `python tools/browser_check.py`. The embedded checks cover search, weld filtering, reset and page width at 390 and 1100 pixels. Wide tables scroll inside the page.
+
+## Interactive report
 
 ```sh
 python -m dynadiff examples/rail-a.k examples/rail-b.k --html review.html --strict
@@ -59,7 +81,7 @@ The synthetic rail comparison should return exit code **1** with four modificati
 - **MAT24** accepts `*MAT_024`, `*MAT_24`, `*MAT_PIECEWISE_LINEAR_PLASTICITY` and their `_TITLE` forms. Matches MID, compares explicit properties, rate parameters, LCSS/LCSR references and inline EPS/ESS slots. Preserve the blank second line if using inline data without rate parameters.
 - **Curves** match `*DEFINE_CURVE` and `*DEFINE_CURVE_TITLE` by LCID. Compares header fields and ordered point pairs by index, including curves unrelated to MAT24. Inserting a point can shift subsequent indices. No interpolation, table expansion or evaluation of scaled material response.
 - **Shell overrides** match `*ELEMENT_SHELL_THICKNESS` to ordinary shells by EID. Each connectivity record takes one continuation line with up to four corner thicknesses. Adding an override is a modification. Missing values remain distinct from section defaults.
-- **Spotwelds** match `*CONSTRAINED_SPOTWELD_ID` by WID on its own line followed by the weld record. Plain `*CONSTRAINED_SPOTWELD` uses an unordered node pair as a string ID. Reversing endpoints changes N1 and N2. Replacing an endpoint on an anonymous weld gives a removal and an addition. Duplicate pairs without IDs are errors. Beam/solid weld inference, filtered-force variants and weld failure simulation are outside this release.
+- **Spotwelds** match `*CONSTRAINED_SPOTWELD_ID` by WID on its own line followed by the weld record. Plain `*CONSTRAINED_SPOTWELD` uses an unordered node pair as a string ID. Reversing endpoints changes N1 and N2. Replacing an endpoint on an anonymous weld gives a removal and an addition. Duplicate pairs without IDs are errors. Filtered-force variants and weld failure simulation are outside this release.
 
 ## Supported input
 

@@ -22,6 +22,21 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Spotweld connectivity in v0.11.0
+
+```sh
+dynadiff examples/connectivity/base.k examples/connectivity/revised.k --welds --strict --html welds.html
+dynadiff examples/connectivity/base.k examples/connectivity/revised.k --welds --json > welds.json
+```
+
+Both synthetic decks have four weld records. **Beam 201** keeps nodes 1 and 5, but the shell at node 5 moves from PID 20 to PID 30. Filter by **Host PID changes** to see it. Choose **New flags** to find beam 202 and constraint 303 sharing the same two nodes in reverse order. Constraint 301 now ends at node 9, which has no direct mesh host. These three flags require review.
+
+- Use `compare(a, b, welds=True)["welds"]` for revision totals, status counts, flagged record counts, PID pairs and per-weld records. The check uses the entire parsed deck even when the 3D preview is capped. The option leaves ordinary changes and exit codes intact. A flag can exist in identical decks.
+- Match constrained welds by WID or unordered node pair and MAT100 beam or solid candidates by element type and EID. Losing a MAT100 link can remove a record from the weld inventory while the element still exists. Reversals are distinguished from changed node sets. Repeated plain unordered constraint pairs are rejected by the existing parser.
+- Compare node coordinates, two-node lengths, shared host PIDs, record fields and linked MAT100 and section edits. Movement follows the per-axis node tolerance. Lengths and movement distances use the original deck coordinates and units. Identical unordered node lists flag possible duplicates across records, with up to five matching IDs shown per record.
+- Host PIDs come from explicit shared nodes on parsed shells and non-weld solids. Check the coverage report for unsupported cards. Missing nodes, repeated nodes, coincident endpoints, ambiguous or absent hosts, same-PID links and unexpected weld section forms prompt review. A free weld node may be intentional with a tied contact.
+- Pair totals include each two-node record with both nodes present and exactly one host PID at each end. They include duplicates and same-PID pairs. Eight-node weld solids show per-node attachments only. These are record counts. They cannot establish physical weld counts, contact or constraint attachment, joint strength or solver validity. Renumbered welds are not matched by proximity.
+
 ## Material properties and curves in v0.10.0
 
 ```sh

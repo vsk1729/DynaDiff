@@ -14,8 +14,15 @@ def render(result, baseline, candidate, tol):
         template = template.replace("</style>", STYLE + "</style>")
         template = template.replace('<details id="coverage">', PANEL + '<details id="coverage">')
         template = template.replace("</script></html>", "</script>" + binary + "<script>" + DECODER + SCRIPT + "</script></html>")
+    panels = []
+    if "welds" in result:
+        import dynadiff_weld_view
+        panels.append(dynadiff_weld_view)
     if result.get("materials"):
-        from dynadiff_material_view import STYLE, PANEL, SCRIPT
+        import dynadiff_material_view
+        panels.append(dynadiff_material_view)
+    for panel in panels:
+        STYLE, PANEL, SCRIPT = panel.STYLE, panel.PANEL, panel.SCRIPT
         template = template.replace("</style>", STYLE + "</style>")
         anchor = '<section id="massReview" hidden>'
         template = template.replace(anchor, PANEL + anchor)

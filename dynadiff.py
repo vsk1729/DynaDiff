@@ -406,7 +406,7 @@ def read_deck(filename, *, audit=None, _compact=False):
 
 
 def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False,
-            mass_units=None, materials=False):
+            mass_units=None, materials=False, welds=False):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -453,6 +453,9 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     changes.sort(key=lambda c: (c["kind"], isinstance(c["id"], str), c["id"]))
     report = dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips),
                   audit=dict(baseline=old, candidate=new))
+    if welds:
+        from dynadiff_welds import compare_welds
+        report["welds"] = compare_welds(left, right, expand, changes)
     if materials:
         from dynadiff_materials import compare_materials
         report["materials"] = compare_materials(left, right)
@@ -476,7 +479,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.10.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.11.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -484,6 +487,7 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--welds", action="store_true", help="review weld connectivity and shared host parts")
     parser.add_argument("--materials", action="store_true", help="compare material properties and curves")
     parser.add_argument("--impact", action="store_true",
                         help="trace changed definitions to referencing records, parts and mesh")
@@ -510,7 +514,7 @@ def main(argv=None):
     try:
         result = compare(args.baseline, args.candidate, args.tol,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
-                         materials=args.materials, impact=args.impact, mass_units=args.mass_units)
+                         welds=args.welds, materials=args.materials, impact=args.impact, mass_units=args.mass_units)
         if args.html:
             from dynadiff_report import render
             html = render(result, args.baseline, args.candidate, args.tol)
@@ -530,6 +534,9 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if args.welds:
+            from dynadiff_welds import print_welds
+            print_welds(result["welds"])
         if args.materials:
             from dynadiff_materials import print_materials
             print_materials(result["materials"])

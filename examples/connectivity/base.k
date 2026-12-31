@@ -1,0 +1,12 @@
+$ Original MIT connectivity comparison. Invented values.
+*KEYWORD
+*INCLUDE
+stack.k
+*ELEMENT_SHELL
+102,20,5,6,7,8
+*CONSTRAINED_SPOTWELD_ID
+301
+3,7,4000,3000
+302
+4,8,4000,3000
+*END

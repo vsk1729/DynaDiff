@@ -64,3 +64,9 @@ class WeldElements(unittest.TestCase):
 
     def test_small_grid(self):
         self.assertEqual(run(8)["changes"], 2)
+
+    def test_benchmark_preview(self):
+        stats = run(111, html=True)
+        self.assertEqual(stats["preview_shells"], 12000)
+        self.assertEqual(stats["omitted_shells"], 100)
+        self.assertGreater(stats["html_bytes"], 0)

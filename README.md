@@ -104,6 +104,30 @@ DynaDiff resolves each element's PID through PART to its material and section af
 
 All included input decks are original synthetic fixtures released under MIT. See [provenance and contribution rules](examples/README.md). Use only data you have permission to process. Keep restricted inputs and reports outside the repository.
 
+### One million shell elements per deck
+
+The [phase 5 comparison engine](https://github.com/vsk1729/DynaDiff/commit/e0a8af07d32cd3d7132e44946b12c1f41debb323) compared two original synthetic grids with **1,000,000 quadrilateral shells and 1,002,001 nodes each**. All four runs reported exactly the two planted edits (node 1 Z from 0 to 1 and shell 1 PID from 1 to 2), with no skipped blocks.
+
+| Run | Elapsed | Peak process RSS |
+| --- | ---: | ---: |
+| Compare 1 | 25.363 s | 1,347.0 MiB |
+| Compare 2 | 23.983 s | 1,347.0 MiB |
+| Compare 3 | 26.138 s | 1,347.1 MiB |
+| Compare and write offline HTML | 38.052 s | 1,385.3 MiB |
+
+Median comparison time was **25.363 s**. The separate HTML run wrote 5,355,032 bytes. The 3D preview retained the edited shell and movement vector, showed 12,000 shells and flagged 988,000 omitted shells. The comparison covers the entire grid. Browser rendering and frame rates were not measured.
+
+To reproduce, run the first command three times, then the second once. Use a fresh process each time.
+
+```sh
+python tools/benchmark.py --side 1001
+python tools/benchmark.py --side 1001 --html
+```
+
+The side length counts nodes, so 1,001 nodes across produce 1,000 shell columns. The generator writes temporary decks (106,329,934 bytes combined). Timing starts after generation and includes reading and comparing both files. The HTML run also builds preview geometry and writes a temporary report. Peak RSS covers the entire Python process. Runs used Linux x86-64, CPython 3.12.16, an Intel Xeon Platinum 8573C and memory-backed temporary storage. These sparse edits on a regular grid do not establish performance for mixed vehicle assemblies, large revisions or network storage.
+
+### Earlier grid measurements
+
 Run `python tools/benchmark.py --side 100` for a quick check. The generator creates a pair of temporary grids and verifies the exact two expected edits. The table shows individual Linux runs with Python 3.12 and `--side 1000`. Each deck contains 1,000,000 nodes and 998,001 shells. Both versions detected exactly the two planted changes. Timing excludes grid generation.
 
 | Version | Comparison time | Peak process RSS |
@@ -111,7 +135,7 @@ Run `python tools/benchmark.py --side 100` for a quick check. The generator crea
 | 0.3.0 | 104.3 s | 2,845 MiB |
 | 0.4.0 | 21.0 s | 1,345 MiB |
 
-The new version caches each relative filename and packs ordinary node and shell records during comparison. Both decks remain in memory. The results describe a regular grid with sparse changes. Performance on real vehicle assemblies and dense edits will vary.
+Version 0.4.0 caches each relative filename and packs ordinary node and shell records during comparison. Both decks remain in memory. The results describe a regular grid with sparse changes. Performance on real vehicle assemblies and dense edits will vary.
 
 For an optional browser test, install Playwright and its Chromium browser in a development environment and run `python tools/browser_check.py`. The checks cover the tree, picking, layers, automatic rendering, forced Canvas fallback and table filters at 390 and 1100 pixels. Add `--require-webgl` to fail if the automatic path falls back. Software WebGL is sufficient for this check. Wide tables scroll inside the page.
 

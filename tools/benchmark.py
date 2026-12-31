@@ -25,15 +25,20 @@ def grid(path, side, changed):
         deck.write("*END\n")
 
 
-def run(side):
+def run(side, *, html=False):
     if side < 2:
         raise ValueError("grid side must be at least 2")
     with tempfile.TemporaryDirectory() as tmp:
         a, b = (Path(tmp) / name for name in ("a.k", "b.k"))
         grid(a, side, False)
         grid(b, side, True)
+        if html:
+            from dynadiff_report import render
+            report = Path(tmp) / "comparison.html"
         start = perf_counter()
-        result = compare(a, b)
+        result = compare(a, b, geometry=html)
+        if html:
+            report.write_bytes(render(result, a, b, 0).encode("utf8"))
         elapsed = perf_counter() - start
         actual = [(c["kind"], c["id"], c["fields"]) for c in result["changes"]]
         expected = [("ELEMENT_SHELL", 1, {"pid": [1, 2]}), ("NODE", 1, {"z": [0, 1]})]
@@ -41,6 +46,16 @@ def run(side):
             raise AssertionError(actual[:10])
         stats = dict(nodes=side**2, shells=(side-1)**2, changes=len(actual),
                      seconds=round(elapsed, 3), input_bytes=a.stat().st_size+b.stat().st_size)
+        if html:
+            scene = result["scene"]
+            shown = len(scene["items"])
+            omitted = scene["warnings"].get("omitted", 0)
+            if (shown + omitted != stats["shells"] or scene["warnings"].get("unresolved")
+                    or [v["id"] for v in scene["vectors"]] != [1]
+                    or not any(e["id"] == 1 and "modified" in e["flags"] for e in scene["items"])):
+                raise AssertionError("Unexpected preview coverage or missing planted changes")
+            stats.update(html_bytes=report.stat().st_size, preview_shells=shown,
+                         omitted_shells=omitted)
         if sys.platform.startswith("linux"):
             import resource
             stats["peak_rss_MiB"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024, 1)
@@ -50,4 +65,7 @@ def run(side):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--side", type=int, default=100)
-    print(json.dumps(run(parser.parse_args().side), indent=2))
+    parser.add_argument("--html", action="store_true",
+                        help="include geometry and temporary HTML file creation in the timing")
+    args = parser.parse_args()
+    print(json.dumps(run(args.side, html=args.html), indent=2))

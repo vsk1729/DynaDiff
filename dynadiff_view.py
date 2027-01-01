@@ -758,8 +758,10 @@ function drawScene(){
   });
   if(!targets.length&&!batch.mesh.length&&!cuts.length){ctx.fillStyle='white';ctx.fillText('No visible geometry',w/2-52,h/2)}
 }
-if(d.quality||d.timestep)for(const action of ['qualityLocate','timestepLocate'])document.addEventListener(action,event=>{
-  const e=scene.items.find(item=>item.kind==='shell'&&item.id===event.detail);
+const locateLabels={qualityLocate:'Quality',timestepLocate:'Timestep',integrityLocate:'Integrity'};
+for(const action of Object.keys(locateLabels))document.addEventListener(action,event=>{
+  const {kind,id}=action==='integrityLocate'?event.detail:{kind:'shell',id:event.detail};
+  const e=scene.items.find(item=>item.kind===kind&&item.id===id);
   if(!e)return;
   event.preventDefault();
   showAll();$('resetCuts').click();$('version').value='Overlay';
@@ -771,7 +773,7 @@ if(d.quality||d.timestep)for(const action of ['qualityLocate','timestepLocate'])
   const span=Math.hypot(...hi.map((v,i)=>v-lo[i]));
   if(span)zoom=Math.max(1,Math.hypot(...extent)/(2*span));
   selected=e;
-  $('inspect').textContent='SHELL '+e.id+' · PID '+(e.new||e.old).pid+(action==='qualityLocate'?' · Quality review':' · Timestep review');
+  $('inspect').textContent=e.kind.toUpperCase()+' '+e.id+' · PID '+(e.new||e.old).pid+' · '+locateLabels[action]+' review';
   $('model').scrollIntoView({block:'center'});schedule();
 });
 function inspect(x,y){

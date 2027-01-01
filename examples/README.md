@@ -8,6 +8,7 @@ All keyword files under this folder were written from scratch for DynaDiff and a
 | rail-a.k, rail-b.k, rail-nodes.k | Original seven-node comparison fixture for MAT24, curve, thickness and constrained weld changes. |
 | weld-a.k, weld-b.k, weld-links.k | Original nine-node fixture for two connectivity edits using illustrative MAT100 links. |
 | crash/base.k, crash/revised.k, crash/structure.k | Original partial impact setup for comparing controls, output requests, contact, rigid links, damage, sets, initial conditions and belt geometry. |
+| integrity/base.k, integrity/revised.k, integrity/assembly.k | Original MIT patches with an intentionally removed bridge, duplicate connectivity, orphan nodes, missing definitions and a repaired node set. |
 | timestep/base.k, timestep/revised.k, timestep/patches.k | Original MIT synthetic shell patches with invented elastic constants, a shorter bracket and a changed mass-scaling target. |
 | quality/base.k, quality/revised.k, quality/patches.k | Original MIT triangle and quad patches with invented coordinate edits for geometric regression tests. |
 | contacts/base.k, contacts/revised.k, contacts/assembly.k | Original MIT comparison of invented part sets and contact inputs with a shared contact definition. |

@@ -15,6 +15,9 @@ def render(result, baseline, candidate, tol):
         template = template.replace('<details id="coverage">', PANEL + '<details id="coverage">')
         template = template.replace("</script></html>", "</script>" + binary + "<script>" + DECODER + SCRIPT + "</script></html>")
     panels = []
+    if "integrity" in result:
+        import dynadiff_integrity_view
+        panels.append(dynadiff_integrity_view)
     if "timestep" in result:
         import dynadiff_timestep_view
         panels.append(dynadiff_timestep_view)

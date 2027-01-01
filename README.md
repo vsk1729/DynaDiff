@@ -22,6 +22,30 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Deck integrity in v0.15.0
+
+```sh
+dynadiff examples/integrity/base.k examples/integrity/revised.k --integrity --strict --html integrity.html
+dynadiff examples/integrity/base.k examples/integrity/revised.k --integrity --json > integrity.json
+```
+
+Open **Deck integrity**. In this deliberately incomplete synthetic example, part 20 points to undefined MID 31 and SECID 2, shell 105 repeats shell 101 in reverse order, and nodes 9 and 10 have lost their incident shells. Filter by **resolved** to see the stale reference to node 99 removed from set 90. Expand **Mesh connectivity** to see the original assembly split into two components. Click a shell, beam or solid ID to locate it in the available preview.
+
+### What the checks cover
+
+- **Missing references.** The check follows explicit element nodes and parts, standard part materials and sections, selected material and load curves, LCSS tables and their LCIDs, selected supports, node history, point masses, spotweld endpoints, seatbelt links and explicit contact surfaces with types 0–4. Checks include node, part, shell, beam and solid lists plus segment nodes. Generated sets support up to 250,000 entries per set. A matching number in a different reference family cannot satisfy a link. The check tests existence only. It does not establish section or material compatibility.
+- **Duplicate connectivity.** Shells, beams and solids are grouped separately by their unordered node IDs across PIDs. Triangles accept a missing, zero or repeated third node in the fourth slot. Beam orientation nodes are excluded from the signature. Each additional element is flagged against the lowest EID in its group. A changed representative can change finding identity. Review intentional overlaps and different solid node orderings.
+- **Mesh orphans.** A node is flagged when no parsed shell, beam or solid uses it, including beam orientation references. A node can still support loads, sensors, constraints or other elements. Do not delete nodes solely on this basis.
+- **Components.** Elements connect through shared, defined node IDs. Beam orientation nodes never join components. A common missing node, coincident coordinates, tied contact and constraints do not join meshes in this check. Component representatives use the first element by keyword and EID. Retained element IDs identify splits and merges across revisions. Renumbering can obscure these events. Separate components may be intentional.
+
+### Reading the results
+
+Use `compare(a, b, integrity=True)["integrity"]` in Python. Findings match by check, record kind and ID, field and referenced target, independently of file and line. **Resolved** means the finding disappeared, including when the referring card was removed. A remaining reference can be flagged as **existing** even when the source line moved. Component changes are summarized separately.
+
+Checks run across both parsed decks, independently of node tolerance and 3D preview limits. By default the report retains 1,000 findings, 1,000 largest components per revision and 1,000 split or merge events. Counts cover all findings. Use `--integrity-limit 0` or `integrity_limit=0` for complete detail. Search operates on retained findings. The terminal lists up to 20 findings. Inspect the skipped counts and parser coverage before relying on the review. Unsupported cards, implicit entities and symbolic references may produce incomplete results. Existing duplicate-ID parser errors still stop parsing.
+
+Exit codes retain their normal diff meaning. Identical decks with existing findings can return 0. Exit 1 indicates differences. The integrity review does not certify a solver-ready deck.
+
 ## Initial shell timestep and mass-scaling review in v0.14.0
 
 ```sh

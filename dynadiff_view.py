@@ -758,22 +758,22 @@ function drawScene(){
   });
   if(!targets.length&&!batch.mesh.length&&!cuts.length){ctx.fillStyle='white';ctx.fillText('No visible geometry',w/2-52,h/2)}
 }
-const locateLabels={qualityLocate:'Quality',timestepLocate:'Timestep',integrityLocate:'Integrity'};
+const locateLabels={qualityLocate:'Quality',timestepLocate:'Timestep',integrityLocate:'Integrity',matchLocate:'Match'};
 for(const action of Object.keys(locateLabels))document.addEventListener(action,event=>{
-  const {kind,id}=action==='integrityLocate'?event.detail:{kind:'shell',id:event.detail};
+  const {kind,id,revision}=action==='integrityLocate'||action==='matchLocate'?event.detail:{kind:'shell',id:event.detail};
   const e=scene.items.find(item=>item.kind===kind&&item.id===id);
-  if(!e)return;
+  if(!e||(revision&&!e[revision]))return;
   event.preventDefault();
-  showAll();$('resetCuts').click();$('version').value='Overlay';
+  showAll();$('resetCuts').click();$('version').value=revision?(revision==='old'?'Baseline':'Candidate'):'Overlay';
   for(const flag of e.flags)if(!enabled.has(flag)&&$('show-'+flag))$('show-'+flag).click();
-  const points=[e.old,e.new].filter(Boolean).flatMap(side=>side.p);
+  const points=revision?e[revision].p:[e.old,e.new].filter(Boolean).flatMap(side=>side.p);
   const lo=[0,1,2].map(i=>Math.min(...points.map(p=>p[i])));
   const hi=[0,1,2].map(i=>Math.max(...points.map(p=>p[i])));
   center=lo.map((v,i)=>(v+hi[i])/2);
   const span=Math.hypot(...hi.map((v,i)=>v-lo[i]));
   if(span)zoom=Math.max(1,Math.hypot(...extent)/(2*span));
   selected=e;
-  $('inspect').textContent=e.kind.toUpperCase()+' '+e.id+' · PID '+(e.new||e.old).pid+' · '+locateLabels[action]+' review';
+  $('inspect').textContent=e.kind.toUpperCase()+' '+e.id+' · PID '+(e[revision]||e.new||e.old).pid+' · '+locateLabels[action]+' review';
   $('model').scrollIntoView({block:'center'});schedule();
 });
 function inspect(x,y){

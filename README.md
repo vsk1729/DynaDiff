@@ -22,6 +22,29 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Mesh matching after renumbering in v0.16.0
+
+```sh
+dynadiff examples/matching/base.k examples/matching/revised.k --match --strict --html matches.html
+dynadiff examples/matching/base.k examples/matching/revised.k --match --match-limit 0 --json > matches.json
+```
+
+The original synthetic example produces 22 ordinary ID-based changes. Open **Mesh matching after renumbering** to review six node pairs, two shell pairs and two part pairs. Nodes 1 and 2 swap IDs. Filter by **Matched with edits** to find the bracket MID reassignment (30 → 31) and the reversed shell (102 → 902). Click either EID to locate that revision in the available 3D preview. **Ambiguous** shows the two coincident spare nodes on each side. They remain unpaired.
+
+### Matching rules
+
+- **Nodes.** Exact XYZ matching is the default. Use `--match-tol 0.01` to allow a Euclidean radius of 0.01 in deck units. A pair must be the only candidate in both directions. An exact hit inside a crowded radius remains ambiguous. The ordinary per-axis `--tol` option has no effect here. Coordinate changes inside the matching radius remain visible.
+- **Shells, beams and solids.** Pair unique elements of the same type by the unordered multiset of translated node IDs. Duplicate candidates remain ambiguous. A missing or unpaired node prevents matching. Triangles accept an absent, zero or repeated third node in slot four. Any node order change, including a cyclic shift, is shown for review. Beam orientation nodes are checked separately. The order comparison displays both lists in candidate IDs.
+- **Parts.** A standard PART with at least one supported element must have its entire supported element membership paired to exactly one candidate PART, and vice versa. Titles, MIDs and SECIDs can change. Partial membership, splits, merges and empty parts remain unresolved. Unverified PID or orientation references are flagged. A change to the literal ID on an unverified link needs manual review.
+
+### Using the results
+
+Use `compare(a, b, match=True, match_tol=0.0, match_limit=0)["match"]`. Each record contains the original IDs, source locations, reason, direct field edits and warnings. A missing side is null. Matched records can be both renumbered and edited. Ambiguous, unresolved and unmatched counts are reported independently for the baseline and candidate.
+
+By default the detailed list retains up to 1,000 rows per entity kind. Edits and reference warnings come first, followed by unpaired records, renumbered pairs and unchanged IDs. Use `--match-limit 0` to export every pair and unpaired record. Search uses retained rows. Full counts are independent of this limit and the 3D preview cap. Large raw ID diffs and unlimited reports can require substantial memory.
+
+The mapping is advisory. The original diff, other analysis panels, exit codes and input files remain unchanged. Use consistent units and a common coordinate system. No rigid alignment, remeshing inference or translation of material, section, curve, set or contact IDs is attempted. Check parsing coverage before interpreting matches. Coincident geometry alone cannot prove engineering equivalence.
+
 ## Deck integrity in v0.15.0
 
 ```sh

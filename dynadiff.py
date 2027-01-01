@@ -408,7 +408,7 @@ def read_deck(filename, *, audit=None, _compact=False):
 def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False,
             mass_units=None, materials=False, welds=False, contacts=False,
             quality=False, quality_limits=None, quality_limit=5000, timestep=False, timestep_limit=100,
-            integrity=False, integrity_limit=1000):
+            integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -455,6 +455,9 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     changes.sort(key=lambda c: (c["kind"], isinstance(c["id"], str), c["id"]))
     report = dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips),
                   audit=dict(baseline=old, candidate=new))
+    if match or match_tol != 0 or match_limit != 1000:
+        from dynadiff_match import match_decks
+        report["match"] = match_decks(left, right, expand, match_tol, match_limit)
     if integrity or integrity_limit != 1000:
         from dynadiff_integrity import compare_integrity
         report["integrity"] = compare_integrity(left, right, expand, report["skipped"], integrity_limit)
@@ -493,7 +496,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.15.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.16.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -501,6 +504,9 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--match", action="store_true", help="match renumbered nodes, elements and parts")
+    parser.add_argument("--match-tol", type=float, help="Euclidean node matching radius in deck units (default 0)")
+    parser.add_argument("--match-limit", type=int, help="mapping rows per entity kind (default 1000, 0 for all)")
     parser.add_argument("--integrity", action="store_true", help="compare missing references and mesh connectivity")
     parser.add_argument("--integrity-limit", type=int, help="rows per integrity list (default 1000, 0 for all)")
     parser.add_argument("--timestep", action="store_true", help="screen shell timestep and mass scaling inputs")
@@ -542,6 +548,9 @@ def main(argv=None):
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
+                         match=args.match or args.match_tol is not None or args.match_limit is not None,
+                         match_tol=0 if args.match_tol is None else args.match_tol,
+                         match_limit=1000 if args.match_limit is None else args.match_limit,
                          integrity=args.integrity or args.integrity_limit is not None,
                          integrity_limit=1000 if args.integrity_limit is None else args.integrity_limit,
                          timestep=args.timestep or args.timestep_limit is not None,
@@ -568,6 +577,9 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if "match" in result:
+            from dynadiff_match import print_matches
+            print_matches(result["match"])
         if "integrity" in result:
             from dynadiff_integrity import print_integrity
             print_integrity(result["integrity"])

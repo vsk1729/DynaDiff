@@ -18,6 +18,9 @@ def render(result, baseline, candidate, tol):
     if "risk" in result:
         import dynadiff_risk_view
         panels.append(dynadiff_risk_view)
+    if "restraints" in result:
+        import dynadiff_restraint_view
+        panels.append(dynadiff_restraint_view)
     if "parameters" in result:
         import dynadiff_parameter_view
         panels.append(dynadiff_parameter_view)

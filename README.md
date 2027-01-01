@@ -22,6 +22,26 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Dummy, seatbelt and airbag comparison in v0.21.0
+
+```sh
+dynadiff examples/restraints/base.k examples/restraints/revised.k --restraints --dummy-set 40 --strict --html restraints.html
+dynadiff examples/restraints/base.k examples/restraints/revised.k --dummy-set 40 --json > restraints.json
+```
+
+The original synthetic example has three edits. Node 2 moves by (3, 4, 0), pretensioner 21 changes two fields, and curve 90 changes one ordinate. Select **indirect** to see four affected inputs. The landmark set, joint and belt share the moved node. Airbag 61 uses the edited curve.
+
+| Review area | What to inspect |
+| --- | --- |
+| Dummy landmarks | Repeat `--dummy-set NSID` for each occupant node set. Review lost and gained IDs, the number moved and the ten largest Euclidean shifts with signed XYZ differences. The per-axis node tolerance is applied first. |
+| Joints and rigid bodies | Review joint, stiffness and nodal rigid body edits and movement of supported node references. This group also includes vehicle hardware. |
+| Seatbelts | Inspect webbing, material, section, sensor, slipring, retractor and pretensioner edits. Compare straight N1–N2 distance separately from SLEN. Review selected direct links between hardware cards and changes to loading, unloading and pretensioner curves. |
+| Airbags | Inspect parsed airbag fields and selected curve links, including LCID on AIRBAG_LOAD_CURVE. Peak Δ is candidate minus baseline at the largest absolute ordinate difference on the shared interval of piecewise linear curves. |
+
+Use `compare(a, b, restraints=True, dummy_sets=[40])["restraints"]` in Python. Set selection enables the review automatically. Counts include unchanged cards. Detailed records retain changes, warnings and all selected landmark groups. Missing nodes, unresolved references and text-only restraint blocks are flagged. No runtime dependencies are added. Existing exit codes and risk scores are unchanged.
+
+**Scope.** Supply explicit node lists or supported generated ranges for dummy landmarks. The review matches by ID in the original coordinates without registration or automatic dummy identification. It follows selected links one hop and compares input curves before card-specific processing. Check positional labels for conditional sensors, stiffness curves and inflator options. This review cannot determine actual belt slack, firing, deployment, occupant kinematics or injury outcomes. Tests use invented input fragments without commercial dummy data or solver validation.
+
 ## Numeric parameters and expressions in v0.20.0
 
 ```sh

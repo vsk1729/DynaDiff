@@ -438,7 +438,7 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
             mass_units=None, materials=False, welds=False, contacts=False,
             quality=False, quality_limits=None, quality_limit=5000, timestep=False, timestep_limit=100,
             integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000, risk=False, loads=False,
-            includes=False, parameters=False):
+            includes=False, parameters=False, restraints=False, dummy_sets=()):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -489,6 +489,9 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     changes.sort(key=lambda c: (c["kind"], isinstance(c["id"], str), c["id"]))
     report = dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips),
                   audit=dict(baseline=old, candidate=new))
+    if restraints or dummy_sets:
+        from dynadiff_restraints import compare_restraints
+        report["restraints"] = compare_restraints(left, right, changes, expand, dummy_sets, tol)
     if parameters:
         report["parameters"] = compare_parameters(before_params, after_params)
     if match or match_tol != 0 or match_limit != 1000:
@@ -541,7 +544,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.20.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.21.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -549,6 +552,9 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--restraints", action="store_true", help="review dummy joints, seatbelts and airbags")
+    parser.add_argument("--dummy-set", type=int, action="append", default=[], metavar="NSID",
+                        help="compare dummy node positions in this set, repeat for other sets")
     parser.add_argument("--parameters", action="store_true", help="resolve numeric parameters and expressions in input order")
     parser.add_argument("--includes", action="store_true", help="compare include trees, file ownership and dependencies")
     parser.add_argument("--loads", action="store_true", help="review constraints, velocities, walls, loads, sets and curves")
@@ -596,6 +602,7 @@ def main(argv=None):
                                         warpage=args.max_warpage, min_edge=args.min_edge).items()
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
+                         restraints=args.restraints, dummy_sets=args.dummy_set,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
                          risk=args.risk, loads=args.loads, includes=args.includes, parameters=args.parameters,
                          match=args.match or args.match_tol is not None or args.match_limit is not None,
@@ -627,6 +634,9 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if args.restraints or args.dummy_set:
+            from dynadiff_restraints import print_restraints
+            print_restraints(result["restraints"])
         if args.parameters:
             from dynadiff_parameters import print_parameters
             print_parameters(result["parameters"])

@@ -36,6 +36,9 @@ def render(result, baseline, candidate, tol):
     if "loads" in result:
         import dynadiff_load_view
         panels.append(dynadiff_load_view)
+    if "contact_penetration" in result:
+        from dynadiff_penetration_view import ContactPanel
+        panels.append(ContactPanel)
     if "penetration" in result:
         import dynadiff_penetration_view
         panels.append(dynadiff_penetration_view)

@@ -22,6 +22,35 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Contact-aware shell penetration review in v0.28.0
+
+```sh
+dynadiff examples/contact-penetration/base.k examples/contact-penetration/revised.k --contact-penetration --strict --html interfaces.html
+```
+
+Open **Contact-aware shell conflicts** and search for CID 51. This original MIT fixture keeps the mesh fixed. Both revisions have three conflicts, but the set of affected shells changes. The ordinary diff reports three changes and returns exit 1.
+
+| EID pair | Result | What changed |
+| --- | --- | --- |
+| 102 / 202 | New | The gap stays 1.5 while the required spacing increases from 1.0 to 1.6. |
+| 100 / 200 | Worsened | The deficit increases from 0.4 to 1.0. |
+| 104 / 204 | Entered scope | Shell 204 joins set 80. |
+| 101 / 201 | Left scope | Shell 201 leaves set 80. |
+| 103 / 203 | Left scope | Exclusion 90 removes this interaction from CID 51. The crossing is still present. |
+
+Add `--penetration` to keep a separate all-geometry screen. Add `--contacts` for the existing declaration review. Use `--json` or `compare(a, b, contact_penetration=True)["contact_penetration"]` to inspect interface coverage and pair evidence. Click an EID to locate the shell in the corresponding 3D preview.
+
+### Scope and assumptions
+
+- The supported families are plain AUTOMATIC_SINGLE_SURFACE and AUTOMATIC_SURFACE_TO_SURFACE, including their ID forms. Results are keyed by family, CID and unordered shell EID pair. A pair can appear on several interfaces. Anonymous cards use occurrence order. Reordering or renumbering can change correspondence.
+- Side types 0, 1, 2 and 3 use complete segment corner membership, shell lists, part lists and individual PIDs. Segment winding is ignored. Single-surface type 5 and zero ID with type 0 select all supported shells. Type 6 removes members of the specified part set. By default only distinct PIDs are checked. Add `--penetration-self` to include pairs within a PID. Shared-node pairs are always omitted.
+- For SOFT=2, CONTACT_EXCLUDE_INTERACTION accepts repeated segment, shell or part set rows. A positive CID limits the rule to that interface. A missing or zero CID applies to all supported SOFT=2 interfaces. Surface-to-surface rules respect side order. Single-surface rules check both directions. One supplied set restricts its side, two require both matches. The excluded count covers nearby candidate pairs only.
+- Physical thickness uses the uniform centered shell rule below. SFSAT/SFSBT scale it unless PART_CONTACT SFT is provided. With SSTHK zero or omitted, single-surface scaled thickness is capped at 40% of the shortest shell edge. Positive SAST/SBST replace that estimate and positive PART_CONTACT OPTT takes precedence. Single-surface shells use A settings. For overlapping sides the larger complete thickness sum wins. `--clearance N` replaces the thickness-based minimum with a fixed gap while keeping membership checks. Missing thickness still permits intersection checks.
+- Read the coverage summaries before interpreting zero findings. Unsupported families, unresolved sets, duplicate IDs, box restrictions, nonzero birth/death fields and unsupported thickness settings can leave interfaces unassessed. Global TH/TH_SF, DEFINE_CONTACT_EXCLUSION, solver-specific exceptions, initialization adjustments, beam and solid surfaces are outside this screen. Use the solver's own diagnostics for confirmation.
+- `--penetration-limit` bounds retained findings per report, with 1,000 by default and zero for all. The full search runs separately for each supported interface. Large or overlapping contact definitions can be expensive.
+
+Implementation references for contact options include the [LS-DYNA R16 keyword manual](https://lsdyna.ansys.com/wp-content/uploads/2025/04/LS-DYNA_Manual_Vol_I_R16.pdf) and [contact thickness guidance](https://www.dynasupport.com/howtos/contact/contact-thickness). The examples use invented inputs and the project's own geometry.
+
 ## Initial penetration and intersection review in v0.27.0
 
 ```sh

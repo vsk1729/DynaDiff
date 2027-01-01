@@ -282,7 +282,7 @@ def parse(keyword, records, header):
         key += "_MPP"
     if not rows or not layout or not layout[0]:
         raise RawCard("missing data or layout")
-    if key == "DEFINE_CURVE" and len(layout) == 2:
+    if key in ("DEFINE_CURVE", "CONTACT_EXCLUDE_INTERACTION") and len(layout) == 2:
         layout = layout[:1] + layout[1:] * (len(rows)-1)
     if key in {"INITIAL_STRESS_SHELL", "INITIAL_STRAIN_SHELL",
                "INITIAL_STRESS_SOLID", "INITIAL_STRAIN_SOLID"}:

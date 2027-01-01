@@ -39,13 +39,28 @@ Contact options and solver initialization are outside this check.</small>
 SCRIPT = r"""
 (()=>{
  const report=d.penetration, status=el('penStatus'), kind=el('penKind'), search=el('penQuery');
+ const scoped=!!report.baseline.interfaces;
  const fmt=v=>v==null?'—':String(+v.toPrecision(7));
  el('penCaption').textContent=report.baseline.conflicts+' → '+report.candidate.conflicts+' conflicting pairs · '+
    (report.counts.new||0)+' new · '+(report.counts.worsened||0)+' worsened · '+(report.counts.resolved||0)+' resolved';
- el('penRule').textContent=(report.clearance==null?'Minimum gap = half the sum of uniform shell thicknesses.':
+ el('penRule').textContent=(report.clearance==null?(scoped?'Minimum gap = half the sum of effective contact thicknesses.':'Minimum gap = half the sum of uniform shell thicknesses.'):
    'Fixed minimum gap = '+fmt(report.clearance)+'.')+' '+(report.self_contact?'Includes same-PID pairs.':'Different PIDs only.')+
    ' Pairs sharing nodes are excluded.';
  for(const [name,s] of [['Baseline',report.baseline],['Candidate',report.candidate]]){
+   if(scoped){
+     const root=el('penAudit'),summary=put(root,'details','');
+     const skipped=s.interfaces.filter(c=>c.warning).length;
+     put(summary,'summary',name+' · '+s.interfaces.length+' interfaces · '+skipped+' skipped · '+s.invalid+' invalid shells');
+     put(summary,'small','SSTHK = '+(s.ssthk??'unresolved'));
+     for(const c of s.interfaces){
+       put(summary,'div','CID '+c.cid+' · '+c.kind+' · '+c.source);
+       put(summary,'small',c.warning||c.members+' shells · '+c.tested+' tested · '+c.excluded+' excluded nearby · '+c.conflicts+' conflicts · '+c.unknown_thickness+' shells with unknown thickness');
+       put(summary,'small',Object.entries(c.settings).map(([k,v])=>k.toUpperCase()+'='+v).join(' · '));
+     }
+     if(skipped)put(root,'small',name+' · Coverage incomplete. Expand the interface list for details.','removed');
+     for(const msg of s.warnings)put(root,'small',name+' · '+msg);
+     continue;
+   }
    put(el('penAudit'),'small',name+' · '+s.shells+' shells · '+s.tested+' nearby pairs tested · '+s.invalid+' invalid'+
     (s.invalid_examples.length?' (EIDs '+s.invalid_examples.join(', ')+')':'')+
     (report.clearance==null?' · '+s.unknown_thickness+' checked for intersection only':''));
@@ -60,9 +75,10 @@ SCRIPT = r"""
    if(s.gap!=null){
      put(td,'small','Gap '+fmt(s.gap)+' · min '+fmt(s.required));
      put(td,'small','Deficit '+fmt(s.deficit));
-     if(report.clearance==null)put(td,'small','Thickness '+s.thickness.map(fmt).join(' / '));
+     if(scoped)put(td,'small','Physical '+s.physical.map(fmt).join(' / ')+' · '+s.order);
+     if(report.clearance==null)put(td,'small',scoped?'Contact '+s.thickness.map(fmt).join(' / '):'Thickness '+s.thickness.map(fmt).join(' / '));
    }
-   if(s.kind==='absent')return;
+   if(s.kind==='absent'||s.kind==='interface absent')return;
    if(!el('model')){put(td,'small','EIDs '+r.eids.join(' / '));return}
    for(const id of r.eids){
      const btn=put(td,'button','EID '+id);
@@ -77,8 +93,9 @@ SCRIPT = r"""
    const body=el('penRows');body.textContent='';el('penScroll').scrollTop=0;
    for(const r of rows.slice(page*30,page*30+30)){
      const tr=put(body,'tr','');
-     put(tr,'td',r.status,['new','worsened','added'].includes(r.status)?'penAlert':
+     const cell=put(tr,'td',r.status,['new','worsened','added'].includes(r.status)?'penAlert':
        ['improved','resolved'].includes(r.status)?'penOk':'');
+     if(scoped)put(cell,'small','CID '+r.cid+' · '+r.kind.replace('CONTACT_AUTOMATIC_',''));
      evidence(tr,r,r.baseline,'old');evidence(tr,r,r.candidate,'new');
    }
    el('penTotal').textContent=rows.length?(page*30+1)+'–'+Math.min(page*30+30,rows.length)+' of '+rows.length:'No matching findings';
@@ -88,10 +105,23 @@ SCRIPT = r"""
    const q=search.value.trim();page=0;
    rows=report.records.filter(r=>(!status.value||status.value===r.status)&&
      (!kind.value||[r.baseline.kind,r.candidate.kind].includes(kind.value))&&
-     (!q||[...r.eids,...(r.baseline.pids||[]),...(r.candidate.pids||[])].map(String).includes(q)));
+     (!q||[r.cid,...r.eids,...(r.baseline.pids||[]),...(r.candidate.pids||[])].map(String).includes(q)));
    draw();
  }
  search.oninput=status.onchange=kind.onchange=filter;
  el('penPrev').onclick=()=>{page--;draw()};el('penNext').onclick=()=>{page++;draw()};filter();
 })();
 """
+
+
+class ContactPanel:
+    """Share controls and 3D events with the independent geometric screen."""
+    STYLE = STYLE.replace("#pen","#cp")
+    PANEL = (PANEL.replace('id="pen','id="cp')
+             .replace("Initial shell conflicts","Contact-aware shell conflicts")
+             .replace("Contact options and solver initialization are outside this check.",
+                      "Counts are per interface and EID pair. Scope changes reflect membership or exclusions. "
+                      "This screen does not reproduce solver initialization.")
+             .replace("Find EID or PID","Find CID, EID or PID")
+             .replace("Search shell IDs or part IDs","Search contact, shell or part IDs"))
+    SCRIPT = SCRIPT.replace("d.penetration,", "d.contact_penetration,").replace("el('pen","el('cp")

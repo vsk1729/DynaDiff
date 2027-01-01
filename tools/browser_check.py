@@ -557,8 +557,27 @@ PENETRATION_CHECKS = """
 """
 
 
+CONTACT_PENETRATION_CHECKS = """
+(()=>{
+ const body=el('cpRows'),status=el('cpStatus'),query=el('cpQuery');
+ function verify(ok,msg){if(!ok)throw Error(msg)}
+ verify(body.children.length===5&&body.textContent.includes('1.6'),'contact findings');
+ status.value='left scope';status.onchange();
+ verify(body.children.length===2&&body.textContent.includes('CEID 90'),'excluded pairs');
+ query.value='51';query.oninput();
+ verify(body.children.length===2,'CID search');
+ query.value='203';query.oninput();
+ verify(body.children.length===1,'EID search');
+ body.querySelector('td:nth-child(2) button').click();
+ verify(el('version').value==='Baseline'&&el('inspect').textContent.includes('SHELL 103'),'locate');
+ verify(document.documentElement.scrollWidth<=innerWidth,'overflow');
+ document.title='DynaDiff checks passed';
+})();
+"""
+
+
 def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, contacts=False,
-            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False, connectivity=False, solid_beam=False, failure=False, alignment=False, deviation=False, penetration=False):
+            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False, connectivity=False, solid_beam=False, failure=False, alignment=False, deviation=False, penetration=False, contact_penetration=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
     if mesh:
@@ -604,7 +623,9 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         a,b = folder/"deviation/base.k", folder/"deviation/revised.k"
     if penetration:
         a,b = folder/"penetration/base.k", folder/"penetration/revised.k"
-    result = compare(a, b, penetration=penetration, align_parts=0.6 if deviation else 0.001 if alignment else None,
+    if contact_penetration:
+        a,b = folder/"contact-penetration/base.k", folder/"contact-penetration/revised.k"
+    result = compare(a, b, contact_penetration=contact_penetration, penetration=penetration, align_parts=0.6 if deviation else 0.001 if alignment else None,
                      deviation=deviation, failure=failure, tie_gap=0.5 if connectivity else None,
                      restraints=restraints, dummy_sets=[40] if restraints else (),
                      parameters=parameters, includes=includes, loads=loads, risk=risk, match=match, integrity=integrity, timestep=timestep, geometry=mesh, impact=impact, materials=materials,
@@ -649,6 +670,8 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         checks = DEVIATION_CHECKS
     if penetration:
         checks = PENETRATION_CHECKS
+    if contact_penetration:
+        checks = CONTACT_PENETRATION_CHECKS
     return report.replace("</html>", "<script>" + checks + "</script></html>")
 
 
@@ -660,10 +683,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration")]:
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration")]:
             mesh = mode not in ("table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration"), encoding="utf8")
+            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

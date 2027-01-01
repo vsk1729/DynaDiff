@@ -441,7 +441,7 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
             includes=False, parameters=False, restraints=False, dummy_sets=(),
             connectivity=False, tie_gap=None, connectivity_limit=1000, failure=False, align_parts=None,
             deviation=False, deviation_pairs=(), penetration=False, clearance=None,
-            penetration_self=False, penetration_limit=1000):
+            penetration_self=False, penetration_limit=1000, contact_penetration=False):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -503,7 +503,11 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     if align_parts is not None:
         from dynadiff_alignment import align_parts as register
         report["alignment"] = register(left, right, expand, align_parts)
-    if penetration or clearance is not None or penetration_self or penetration_limit != 1000:
+    if contact_penetration:
+        from dynadiff_contact_penetration import compare_contact_penetration
+        report["contact_penetration"] = compare_contact_penetration(
+            left, right, expand, clearance, penetration_self, penetration_limit)
+    if penetration or (not contact_penetration and (clearance is not None or penetration_self or penetration_limit != 1000)):
         from dynadiff_penetration import compare_penetration
         report["penetration"] = compare_penetration(left, right, expand, clearance, penetration_self, penetration_limit)
     if deviation or deviation_pairs:
@@ -568,7 +572,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.27.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.28.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -587,6 +591,8 @@ def main(argv=None):
     parser.add_argument("--includes", action="store_true", help="compare include trees, file ownership and dependencies")
     parser.add_argument("--loads", action="store_true", help="review constraints, velocities, walls, loads, sets and curves")
     parser.add_argument("--risk", action="store_true", help="rank engineering changes using review rules")
+    parser.add_argument("--contact-penetration", action="store_true",
+                        help="screen shell conflicts per supported automatic contact interface")
     parser.add_argument("--penetration", action="store_true", help="compare initial shell intersections and geometric overlaps")
     parser.add_argument("--clearance", type=float, help="replace shell thickness rule with minimum midsurface gap in deck units")
     parser.add_argument("--penetration-self", action="store_true", help="also check disjoint shells within a PID")
@@ -654,7 +660,8 @@ def main(argv=None):
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
                          risk=args.risk, loads=args.loads, includes=args.includes, parameters=args.parameters,
                          align_parts=args.align_parts,
-                         penetration=args.penetration or args.penetration_limit is not None, clearance=args.clearance,
+                         contact_penetration=args.contact_penetration, clearance=args.clearance,
+                         penetration=args.penetration or (not args.contact_penetration and args.penetration_limit is not None),
                          penetration_self=args.penetration_self,
                          penetration_limit=1000 if args.penetration_limit is None else args.penetration_limit,
                          deviation=args.deviation, deviation_pairs=args.deviation_pair or (),
@@ -711,6 +718,9 @@ def main(argv=None):
         if "alignment" in result:
             from dynadiff_alignment import print_alignment
             print_alignment(result["alignment"])
+        if "contact_penetration" in result:
+            from dynadiff_contact_penetration import print_contact_penetration
+            print_contact_penetration(result["contact_penetration"])
         if "penetration" in result:
             from dynadiff_penetration import print_penetration
             print_penetration(result["penetration"])

@@ -1,0 +1,20 @@
+$ Original MIT synthetic contact review. Comparison only.
+*KEYWORD
+*INCLUDE
+assembly.k
+*SET_PART_LIST
+70
+10
+*SET_SHELL_LIST
+80
+200,201,202,203
+*SET_SHELL_LIST
+81
+203
+*CONTACT_AUTOMATIC_SURFACE_TO_SURFACE_ID
+51,Backing to flange
+70,80,2,1
+0.2,0.1
+1,1,0,0,1,1
+2
+*END

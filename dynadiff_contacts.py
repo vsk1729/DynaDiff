@@ -39,7 +39,7 @@ def finite_set(data):
     return result
 
 
-def inventory(deck):
+def resolver(deck):
     groups, contacts, parts = defaultdict(list), {}, set()
     for (kind, ident), (data, src) in deck.items():
         if kind.startswith("CONTACT_"):
@@ -87,10 +87,17 @@ def inventory(deck):
         cache[key] = info, members
         return cache[key]
 
+    return contacts, resolve
+
+
+def inventory(deck):
+    contacts, resolve = resolver(deck)
     records, pids = {}, set()
     incomplete = False
     for key, (data, src) in contacts.items():
         kind, ident = key
+        if kind == "CONTACT_EXCLUDE_INTERACTION":
+            continue
         single = "SINGLE_SURFACE" in kind or kind in ("CONTACT_AUTOMATIC_SINGLE", "CONTACT_AUTOMATIC_GENERAL")
         sides, sets, issues = {}, {}, []
         if not isinstance(ident, int):

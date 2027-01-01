@@ -53,7 +53,7 @@ def triangle_gap(a,b):
 
 
 def thickness(deck, data, n):
-    part = deck.get(("PART",data["pid"]),({},))[0]
+    part = deck.get(("PART",data["pid"]),deck.get(("PART_CONTACT",data["pid"]),({},)))[0]
     sec = deck.get(("SECTION_SHELL",part.get("secid")),({},))[0]
     if sec.get("nloc") or sec.get("icomp") or sec.get("elform") in (12,13,14,15):
         return None

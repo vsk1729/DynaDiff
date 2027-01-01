@@ -510,9 +510,10 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     if risk or timestep or timestep_limit != 100:
         from dynadiff_timestep import compare_timestep
         report["timestep"] = compare_timestep(left, right, expand, timestep_limit)
-    if risk or quality or quality_limits is not None or quality_limit != 5000:
+    full_quality = quality or quality_limits is not None or quality_limit != 5000
+    if risk or full_quality:
         from dynadiff_quality import compare_quality
-        report["quality"] = compare_quality(left, right, expand, quality_limits or {}, quality_limit)
+        report["quality"] = compare_quality(left, right, expand, quality_limits or {}, quality_limit, full=full_quality)
     connectivity = connectivity or tie_gap is not None or connectivity_limit != 1000
     if risk or contacts or connectivity:
         from dynadiff_contacts import compare_contacts, inventory
@@ -552,7 +553,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.22.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.23.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -577,12 +578,18 @@ def main(argv=None):
     parser.add_argument("--integrity-limit", type=int, help="rows per integrity list (default 1000, 0 for all)")
     parser.add_argument("--timestep", action="store_true", help="screen shell timestep and mass scaling inputs")
     parser.add_argument("--timestep-limit", type=int, help="rows per timestep ranking (default 100, 0 for all)")
-    parser.add_argument("--quality", action="store_true", help="compare shell quality across both full meshes")
+    parser.add_argument("--quality", action="store_true", help="compare shell, solid and beam quality across both meshes")
     parser.add_argument("--max-aspect", type=float, help="maximum edge ratio (default 5)")
     parser.add_argument("--max-skew", type=float, help="maximum corner deviation in degrees (default 45)")
     parser.add_argument("--max-warpage", type=float, help="maximum diagonal warpage in degrees (default 15)")
     parser.add_argument("--min-edge", type=float, help="minimum edge in deck units (default off)")
-    parser.add_argument("--quality-limit", type=int, help="detailed quality rows (default 5000, 0 for all)")
+    parser.add_argument("--max-solid-aspect", type=float, help="maximum solid edge ratio (default 5)")
+    parser.add_argument("--min-solid-edge", type=float, help="minimum solid edge in deck units")
+    parser.add_argument("--min-jacobian", type=float, help="minimum scaled solid Jacobian (0 to 1)")
+    parser.add_argument("--min-volume", type=float, help="minimum signed solid volume in cubic deck units")
+    parser.add_argument("--min-beam-length", type=float, help="minimum beam length in deck units")
+    parser.add_argument("--min-orientation", type=float, help="minimum beam orientation angle in degrees (0 to 90)")
+    parser.add_argument("--quality-limit", type=int, help="rows per quality family (default 5000, 0 for all)")
     parser.add_argument("--contacts", action="store_true", help="review contact membership, friction and penalty edits")
     parser.add_argument("--welds", action="store_true", help="review weld connectivity and shared host parts")
     parser.add_argument("--materials", action="store_true", help="compare material properties and curves")
@@ -610,7 +617,10 @@ def main(argv=None):
         parser.error("provide baseline and candidate decks or --list-keywords")
     try:
         limits = {k: v for k, v in dict(aspect=args.max_aspect, skew=args.max_skew,
-                                        warpage=args.max_warpage, min_edge=args.min_edge).items()
+                                        warpage=args.max_warpage, min_edge=args.min_edge,
+                                        solid_aspect=args.max_solid_aspect, solid_min_edge=args.min_solid_edge,
+                                        min_jacobian=args.min_jacobian, min_volume=args.min_volume,
+                                        min_beam_length=args.min_beam_length, min_orientation=args.min_orientation).items()
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
                          connectivity=args.connectivity or args.connectivity_limit is not None, tie_gap=args.tie_gap,

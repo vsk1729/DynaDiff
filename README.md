@@ -22,6 +22,31 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Solid and beam mesh quality in v0.23.0
+
+```sh
+dynadiff examples/solid-beam/base.k examples/solid-beam/revised.k --quality --min-beam-length 0.5 --strict --html quality3d.html
+dynadiff examples/solid-beam/base.k examples/solid-beam/revised.k --quality --min-beam-length 0.5 --json > quality3d.json
+```
+
+Five node edits produce four new failures and one repair in this synthetic comparison. **Solid 101** still has positive signed volume (5.5), but its minimum sampled scaled Jacobian falls from 1 to −1. Solid 102 becomes too slender. Beam 201 gains a collinear orientation node, beam 202 shortens to 0.25 and beam 203 recovers. Select a row’s element button to focus the 3D preview when available.
+
+| CLI option | Python quality_limits key | Geometric test |
+| --- | --- | --- |
+| `--max-solid-aspect` | `solid_aspect` | Longest physical edge divided by shortest, maximum 5 by default |
+| `--min-solid-edge` | `solid_min_edge` | Shortest physical edge in deck units |
+| `--min-volume` | `min_volume` | Signed volume in cubic deck units |
+| `--min-jacobian` | `min_jacobian` | Smallest sampled normalized signed determinant, threshold from 0 to 1 |
+| `--min-beam-length` | `min_beam_length` | N1–N2 distance in deck units |
+| `--min-orientation` | `min_orientation` | Smaller angle between N1–N2 and N1–N3, from 0° to 90° |
+
+Additional minimum thresholds are off by default. Nonpositive volume or sampled Jacobian, zero-length edges or beams and supplied collinear orientation vectors always trigger review. Equality at a positive threshold passes within relative roundoff. N3 is optional. The screen does not infer section-specific orientation rules. Review intentional zero-length connectors against the actual formulation.
+
+- **Connectivity patterns.** Within an eight-slot ELEMENT_SOLID, the parser recognizes eight distinct IDs, tetrahedra `A B C D D D D D`, wedges `A B C C D E F F` and pyramids `A B C D E E E E`. Other repeated-ID patterns, missing nodes and numerical overflow are unassessed.
+- **Sampling.** Tetrahedra use the signed triple product divided by six and normalized corner determinants. Other patterns use trilinear interpolation with 2 × 2 × 2 Gauss integration for volume. Scaled Jacobian divides the determinant by the product of the three derivative lengths. Sampling covers the integration points, center and, for eight distinct nodes, all eight corners. Collapsed reference corners are excluded on wedges and pyramids. Positive samples cannot establish validity everywhere or predict distortion during a crash.
+- **Reports.** Use `compare(a, b, quality=True, quality_limits={"min_beam_length": 0.5})["quality"]`. Existing shell fields stay at the top level. The `solids` and `beams` entries contain per-PID counts, worst values, before/after metrics and prioritized rows. The default cap of 5,000 detailed rows applies separately to each family. Use `--quality-limit 0` for all rows. Counts cover the full parsed meshes regardless of node diff tolerance and 3D preview limits.
+- **Compatibility.** Quality thresholds are screening choices. Existing exit codes and the shell-only risk scoring rules stay unchanged. Request `--quality` alongside `--risk` for all three element families.
+
 ## Advanced weld and tied-contact connectivity in v0.22.0
 
 ```sh
@@ -245,7 +270,7 @@ The defaults below are configurable DynaDiff screening choices. Use the limits a
 
 - Use `compare(a, b, quality=True, quality_limits={"aspect": 5, "skew": 45, "warpage": 15, "min_edge": 2})["quality"]`. Passing thresholds also enables the check. Both decks must use the same units. The three maximum checks default to the values shown. Angles are in degrees. Comparisons allow relative roundoff of 1e-12 and absolute angular roundoff of 1e-10 degrees.
 - Full parsed ELEMENT_SHELL and ELEMENT_SHELL_THICKNESS meshes are matched by EID. The fourth node may be absent, zero or equal to the third for triangles. Shell checks use the original coordinates independently of node diff tolerance and 3D limits. Existing exit codes remain based on the ordinary diff and strict parsing.
-- Zero edges, effectively collinear corners and quads with inconsistent winding in projection onto the mean plane fail geometry. Missing nodes, higher-order shells and numerical overflow are unassessed. Check parsing coverage for unsupported inputs. Beams, solids, element formulations, solver time steps and preprocessor-specific acceptance rules are outside this check.
+- Zero edges, effectively collinear corners and quads with inconsistent winding in projection onto the mean plane fail geometry. Missing nodes, higher-order shells and numerical overflow are unassessed. Check parsing coverage for unsupported inputs. The separate solid and beam checks are described above. Element formulations, solver time steps and preprocessor-specific acceptance rules are outside this geometric check.
 - A new failure is a matched shell with at least one newly failing check, even if another check was already failing. Persistent failures, repairs, added failing shells and removals are separate. For passing shells, any worsening takes precedence over improvements. Signed deltas are candidate minus baseline. Each metric can improve or worsen independently. A shorter edge counts as worsening even with the threshold off.
 - JSON includes worst values and EIDs per revision, full counts and status totals by candidate PID (baseline PID for removals). Unchanged passing shells contribute to totals only. Detailed records default to 5,000, prioritizing new failures and then added failures, followed by other statuses in EID order within each group. Use `--quality-limit 0` or `quality_limit=0` for all review rows. Large reports require additional memory. Search and filters operate on retained rows only.
 

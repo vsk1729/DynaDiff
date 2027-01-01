@@ -1,4 +1,4 @@
-"""Geometric quality of explicit three- and four-corner shells."""
+"""Shell geometry and common quality comparison across element families."""
 from collections import Counter, defaultdict
 from itertools import chain
 from math import atan2, degrees, hypot, isclose, isfinite
@@ -125,17 +125,20 @@ def unresolved(side):
     return side and side["values"] is None and not side["failed"]
 
 
-def classify(a, b):
+def classify(a, b, *, lower_is_worse=("min_edge",), neutral=()):
     worse, better, delta = [], [], {}
+    changed = False
     old, new = (set(s["failed"]) if s else set() for s in (a, b))
     if a and b and a["values"] and b["values"]:
         for k, x in a["values"].items():
             y = b["values"][k]
             if x is None or y is None:
                 continue
-            delta[k] = y-x
+            delta[k] = y-x if isfinite(y-x) else None
             if not equal(x, y, k):
-                (worse if (y < x if k == "min_edge" else y > x) else better).append(k)
+                changed = True
+                if k not in neutral:
+                    (worse if (y < x if k in lower_is_worse else y > x) else better).append(k)
     if unresolved(a) or unresolved(b):
         status = "unassessed"
     elif not a:
@@ -152,7 +155,7 @@ def classify(a, b):
         status = "degraded"
     elif better:
         status = "improved"
-    elif len(a["nodes"]) != len(b["nodes"]):
+    elif changed or a.get("shape") != b.get("shape") or len(a["nodes"]) != len(b["nodes"]):
         status = "changed"
     else:
         return None
@@ -162,17 +165,31 @@ def classify(a, b):
                 cleared_checks=sorted(old-new) if comparable else [])
 
 
-def compare_quality(left, right, expand, overrides, limit):
-    limits = settings(overrides, limit)
-    summaries = [dict(total=0, failed=0, unassessed=0, checks=Counter(), worst={}) for _ in range(2)]
-    counts, parts, records = Counter(), defaultdict(Counter), []
-    for key in chain(left, (k for k in right if k[0] == "ELEMENT_SHELL" and k not in left)):
-        if key[0] != "ELEMENT_SHELL":
-            continue
-        eid = key[1]
+def compare_quality(left, right, expand, overrides, limit, *, full=True):
+    from dynadiff_solid_beam import compare_families, split_limits
+    shell, extra = split_limits(overrides)
+    limits = settings(shell, limit)
+
+    def evaluate(key):
         x, y = geometry(left, key, expand), geometry(right, key, expand)
         a = assess(x, limits)
         b = assess(y, limits, a if x and y and x[1] == y[1] else None)
+        return a,b
+
+    result = summarize(left,right,"ELEMENT_SHELL",evaluate,limits,limit)
+    if full:
+        result.update(compare_families(left,right,expand,extra,limit))
+    return result
+
+
+def summarize(left,right,kind,evaluate,limits,limit,lower_is_worse=("min_edge",),neutral=()):
+    summaries = [dict(total=0, failed=0, unassessed=0, checks=Counter(), worst={}) for _ in range(2)]
+    counts, parts, records = Counter(), defaultdict(Counter), []
+    for key in chain(left, (k for k in right if k[0] == kind and k not in left)):
+        if key[0] != kind:
+            continue
+        eid = key[1]
+        a, b = evaluate(key)
         for s, side in zip(summaries, (a, b)):
             if not side:
                 continue
@@ -186,9 +203,9 @@ def compare_quality(left, right, expand, overrides, limit):
                 if value is None:
                     continue
                 previous = s["worst"].get(k)
-                if not previous or (value < previous["value"] if k == "min_edge" else value > previous["value"]):
+                if not previous or (value < previous["value"] if k in lower_is_worse else value > previous["value"]):
                     s["worst"][k] = dict(value=value, eid=eid, pid=side["pid"])
-        row = classify(a, b)
+        row = classify(a, b, lower_is_worse=lower_is_worse, neutral=neutral)
         status = row["status"] if row else "unchanged"
         counts[status] += 1
         parts[(b or a)["pid"]][status] += 1
@@ -205,13 +222,26 @@ def compare_quality(left, right, expand, overrides, limit):
 
 
 def print_quality(report):
+    print_family(report, "Shell")
+    for key in ("solids","beams"):
+        if key in report:
+            print_family(report[key], key[:-1].title())
+
+
+def print_family(report, name):
     a, b = report["baseline"], report["candidate"]
-    print(f"Shell quality: {a['total']} -> {b['total']} shells, {a['failed']} -> {b['failed']} failing, "
+    print(f"{name} quality: {a['total']} -> {b['total']} elements, {a['failed']} -> {b['failed']} failing, "
           f"{a['unassessed']} -> {b['unassessed']} unassessed")
     print("  " + ", ".join(f"{k} {v}" for k, v in report["counts"].items()))
     for r in report["records"][:20]:
         side = r["candidate"] or r["baseline"]
         detail = side["error"] or ", ".join(r["new_checks"] or r["worse"] or side["failed"] or r["better"])
         print(f"  EID {r['eid']} PID {side['pid']} {r['status']} {detail}")
+        if name != "Shell":
+            for label in ("baseline", "candidate"):
+                entry = r[label]
+                if entry:
+                    values = ", ".join(f"{k}={v:.6g}" for k,v in (entry["values"] or {}).items() if v is not None)
+                    print(f"    {label} · {entry['source']} · {entry['error'] or values}")
     if report["omitted"] or len(report["records"]) > 20:
         print("  Showing first 20 available rows. Use --quality-limit 0 --json for full details.")

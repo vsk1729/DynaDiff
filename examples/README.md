@@ -8,6 +8,7 @@ All keyword files under this folder were written from scratch for DynaDiff and a
 | rail-a.k, rail-b.k, rail-nodes.k | Original seven-node comparison fixture for MAT24, curve, thickness and constrained weld changes. |
 | weld-a.k, weld-b.k, weld-links.k | Original nine-node fixture for two connectivity edits using illustrative MAT100 links. |
 | crash/base.k, crash/revised.k, crash/structure.k | Original partial impact setup for comparing controls, output requests, contact, rigid links, damage, sets, initial conditions and belt geometry. |
+| solid-beam/base.k, solid-beam/revised.k, solid-beam/mesh.k | Original MIT synthetic brick, tetrahedron and beam fragments with invented node edits for geometric screening. |
 | ties/base.k, ties/revised.k, ties/assembly.k | Original MIT shell patches with invented MAT100 beam welds, a changed tie set, gap and target PID. |
 | restraints/base.k, restraints/revised.k, restraints/setup.k | Original MIT comparison fragments with invented landmark coordinates, belt geometry, pretensioner settings and airbag curve. No commercial dummy data. |
 | parameters/base.k, parameters/revised.k, parameters/patch.k | Original MIT synthetic numeric parameters and a shell patch with invented thickness, material and force expressions. |

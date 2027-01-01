@@ -44,6 +44,9 @@ def render(result, baseline, candidate, tol):
         panels.append(dynadiff_timestep_view)
     if "quality" in result:
         import dynadiff_quality_view
+        if any(result["quality"].get(f, {}).get("counts") for f in ("solids","beams")):
+            import dynadiff_solid_beam_view
+            panels.append(dynadiff_solid_beam_view)
         panels.append(dynadiff_quality_view)
     if "contacts" in result:
         import dynadiff_contact_view

@@ -22,6 +22,29 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Include hierarchy and dependencies in v0.19.0
+
+```sh
+dynadiff examples/includes/base/main.k examples/includes/revised/main.k --includes --strict --html includes.html
+dynadiff examples/includes/base/main.k examples/includes/revised/main.k --includes --json > includes.json
+```
+
+Select **steel.k** in either tree to see its old and new parents. Follow **Referenced by** to **parts.k**, then **mesh.k**. Search for **sections.k** to see section 20 move into **properties.k** without changing its fields. The ordinary entity comparison sees only the failure-strain edit. The include review also finds the new hierarchy and changed section dependency.
+
+| Review | How to read it |
+| --- | --- |
+| File identity | The two entry decks match as `.` regardless of filename. Other files match by resolved path relative to the entry deck directory. A renamed file appears as removed and added. |
+| Hierarchy | Each tree preserves visits and parent line numbers. File summaries combine repeated visits. Parent and child counts, child order and resolved search directory lists are compared. Line shifts alone are ignored. |
+| Content and ownership | Edits use the ordinary comparison and its tolerance. A relocation matches a parser key across files, including unchanged entities. Occurrence-based keys can shift when cards are reordered. |
+| Dependencies | A consumer points to the file defining its referenced ID. Counts group supported cross-file references by consumer, provider and target family. Examples show up to five references or relocated keys per group. |
+| Indirect | A file without direct changes includes or references an affected file. Follow the displayed links for one shortest route per revision. This file-level review can flag a consumer of an unchanged entity in a modified file. |
+
+Python callers can use `compare(a, b, includes=True)["includes"]` for file summaries, dependencies, moves, unresolved counts and unsupported directives. The ordered visits are under `audit` for each deck. **With `--includes`, exit 1 also covers hierarchy or ownership differences when the ordinary diff is empty.** Without the option, normal exit codes are unchanged. Strict fallback and input errors retain exit 2.
+
+- The review follows ordinary `*INCLUDE` with `*INCLUDE_PATH` and `*INCLUDE_PATH_RELATIVE`. Missing, cyclic, out-of-root and excessively deep includes stop parsing. Other include variants such as transforms are listed without expansion. Only loaded files are compared.
+- References cover the existing impact analysis links plus shell, beam and solid PID and node slots. Counts are reference occurrences, including repeated node slots. A link with the same file pair, family and count can still refer to different IDs. Inspect the entity diff for those edits.
+- Unresolved or ambiguous links are counted separately. Run `--integrity` for additional checks. File dependencies are a review aid and cannot establish physical load paths. Full mesh reference traversal adds work on large decks.
+
 ## Boundary conditions and load cases in v0.18.0
 
 ```sh

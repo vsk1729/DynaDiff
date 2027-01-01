@@ -170,7 +170,7 @@ def catalog():
                 yield key, "indexed"
 
 
-def read_deck(filename, *, audit=None, _compact=False):
+def read_deck(filename, *, audit=None, _compact=False, _trace=False):
     root = Path(filename).resolve().parent
     entities, skipped = {}, Counter()
     stats = {k: Counter() for k in ("core", "keyed", "layout", "text")}
@@ -210,7 +210,7 @@ def read_deck(filename, *, audit=None, _compact=False):
             raise ValueError(f"duplicate {index}, first seen at {entities[index][1]}")
         entities[index] = (compact(kind, data) if _compact else data), source
 
-    def visit(path, stack):
+    def visit(path, stack, origin=None):
         if path in stack or len(stack) >= 64:
             raise ValueError(f"cyclic or too deep include: {path}")
         if not path.is_relative_to(root):
@@ -219,7 +219,10 @@ def read_deck(filename, *, audit=None, _compact=False):
             raise ValueError(f"missing file: {path}")
         card, rows, line_no, header = "", [], 0, ""
         relpath = path.relative_to(root).as_posix()
-        includes.append({"path": relpath, "depth": len(stack)})
+        entry = {"path": relpath, "depth": len(stack)}
+        includes.append(entry)
+        if _trace:
+            entry.update(line=origin, search=[])
 
         pending = None
 
@@ -323,13 +326,15 @@ def read_deck(filename, *, audit=None, _compact=False):
                             candidates = [(base / child).resolve() for base in (path.parent, root, *paths)]
                             target = next((f for f in candidates if f.is_relative_to(root) and f.is_file()),
                                           candidates[0])
-                            visit(target, stack + (path,))
+                            visit(target, stack + (path,), line_no)
                         else:
                             base = path.parent if card.endswith("_RELATIVE") else root
                             directory = (base / child).resolve()
                             if not directory.is_relative_to(root):
                                 raise ValueError("include directory outside deck root")
                             paths.append(directory)
+                            if _trace:
+                                entry["search"].append([card, directory.relative_to(root).as_posix()])
                         rows.append(child)
                     elif card == "NODE":
                         f = fields(line, [8, 16, 16, 16, 8, 8])
@@ -408,15 +413,16 @@ def read_deck(filename, *, audit=None, _compact=False):
 def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False,
             mass_units=None, materials=False, welds=False, contacts=False,
             quality=False, quality_limits=None, quality_limit=5000, timestep=False, timestep_limit=100,
-            integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000, risk=False, loads=False):
+            integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000, risk=False, loads=False,
+            includes=False):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
     if not math.isfinite(tol) or tol < 0:
         raise ValueError("tolerance must be finite and nonnegative")
     old, new = {}, {}
-    left, old_skips = read_deck(baseline, audit=old, _compact=True)
-    right, new_skips = read_deck(candidate, audit=new, _compact=True)
+    left, old_skips = read_deck(baseline, audit=old, _compact=True, _trace=includes)
+    right, new_skips = read_deck(candidate, audit=new, _compact=True, _trace=includes)
     changes = []
     # Only sort actual changes. Avoid constructing a union of millions of keys.
     for key in chain(left, (k for k in right if k not in left)):
@@ -458,6 +464,9 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     if match or match_tol != 0 or match_limit != 1000:
         from dynadiff_match import match_decks
         report["match"] = match_decks(left, right, expand, match_tol, match_limit)
+    if includes:
+        from dynadiff_includes import compare_includes
+        report["includes"] = compare_includes(left, right, report, expand)
     if loads:
         from dynadiff_loads import compare_loads
         report["loads"] = compare_loads(left, right)
@@ -502,7 +511,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.18.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.19.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -510,6 +519,7 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--includes", action="store_true", help="compare include trees, file ownership and dependencies")
     parser.add_argument("--loads", action="store_true", help="review constraints, velocities, walls, loads, sets and curves")
     parser.add_argument("--risk", action="store_true", help="rank engineering changes using review rules")
     parser.add_argument("--match", action="store_true", help="match renumbered nodes, elements and parts")
@@ -556,7 +566,7 @@ def main(argv=None):
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
-                         risk=args.risk, loads=args.loads,
+                         risk=args.risk, loads=args.loads, includes=args.includes,
                          match=args.match or args.match_tol is not None or args.match_limit is not None,
                          match_tol=0 if args.match_tol is None else args.match_tol,
                          match_limit=1000 if args.match_limit is None else args.match_limit,
@@ -586,6 +596,9 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if args.includes:
+            from dynadiff_includes import print_includes
+            print_includes(result["includes"])
         if args.loads:
             from dynadiff_loads import print_loads
             print_loads(result["loads"])
@@ -640,7 +653,7 @@ def main(argv=None):
                 print("WARNING: text-only blocks", side, dict(audit["reasons"]), file=sys.stderr)
         if args.strict:
             return 2
-    return int(bool(changes))
+    return int(bool(changes) or (args.includes and result["includes"]["changed"]))
 
 
 if __name__ == "__main__":

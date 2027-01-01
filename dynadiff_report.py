@@ -36,6 +36,9 @@ def render(result, baseline, candidate, tol):
     if "loads" in result:
         import dynadiff_load_view
         panels.append(dynadiff_load_view)
+    if "deviation" in result:
+        import dynadiff_deviation_view
+        panels.append(dynadiff_deviation_view)
     if "alignment" in result:
         import dynadiff_alignment_view
         panels.append(dynadiff_alignment_view)

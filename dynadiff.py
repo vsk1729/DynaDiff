@@ -439,7 +439,8 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
             quality=False, quality_limits=None, quality_limit=5000, timestep=False, timestep_limit=100,
             integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000, risk=False, loads=False,
             includes=False, parameters=False, restraints=False, dummy_sets=(),
-            connectivity=False, tie_gap=None, connectivity_limit=1000, failure=False, align_parts=None):
+            connectivity=False, tie_gap=None, connectivity_limit=1000, failure=False, align_parts=None,
+            deviation=False, deviation_pairs=()):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -501,6 +502,10 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     if align_parts is not None:
         from dynadiff_alignment import align_parts as register
         report["alignment"] = register(left, right, expand, align_parts)
+    if deviation or deviation_pairs:
+        from dynadiff_deviation import compare_deviation
+        report["deviation"] = compare_deviation(left, right, expand, report.get("alignment"),
+                                                deviation_pairs, geometry, preview_limit)
     if match or match_tol != 0 or match_limit != 1000:
         from dynadiff_match import match_decks
         report["match"] = match_decks(left, right, expand, match_tol, match_limit)
@@ -559,7 +564,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.25.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.26.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -578,6 +583,9 @@ def main(argv=None):
     parser.add_argument("--includes", action="store_true", help="compare include trees, file ownership and dependencies")
     parser.add_argument("--loads", action="store_true", help="review constraints, velocities, walls, loads, sets and curves")
     parser.add_argument("--risk", action="store_true", help="rank engineering changes using review rules")
+    parser.add_argument("--deviation", action="store_true", help="map shell gaps for --align-parts fits")
+    parser.add_argument("--deviation-pair", nargs=2, type=int, action="append", metavar=("OLD", "NEW"),
+                        help="map explicit shell PIDs as supplied without alignment (repeatable)")
     parser.add_argument("--align-parts", type=float, metavar="TOL", help="review rigid part alignment and possible shell remeshing in deck units")
     parser.add_argument("--match", action="store_true", help="match renumbered nodes, elements and parts")
     parser.add_argument("--match-tol", type=float, help="Euclidean node matching radius in deck units (default 0)")
@@ -638,6 +646,7 @@ def main(argv=None):
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
                          risk=args.risk, loads=args.loads, includes=args.includes, parameters=args.parameters,
                          align_parts=args.align_parts,
+                         deviation=args.deviation, deviation_pairs=args.deviation_pair or (),
                          match=args.match or args.match_tol is not None or args.match_limit is not None,
                          match_tol=0 if args.match_tol is None else args.match_tol,
                          match_limit=1000 if args.match_limit is None else args.match_limit,
@@ -691,6 +700,9 @@ def main(argv=None):
         if "alignment" in result:
             from dynadiff_alignment import print_alignment
             print_alignment(result["alignment"])
+        if "deviation" in result:
+            from dynadiff_deviation import print_deviation
+            print_deviation(result["deviation"])
         if "match" in result:
             from dynadiff_match import print_matches
             print_matches(result["match"])

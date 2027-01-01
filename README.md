@@ -22,6 +22,23 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Interactive shell deviation heatmaps in v0.26.0
+
+```sh
+dynadiff examples/deviation/base.k examples/deviation/revised.k --align-parts 0.6 --deviation --strict --html gaps.html
+```
+
+Open **Shell deviation heatmap**. The original synthetic example rotates and moves a tapered panel, replaces 40 quads with 80 triangles and offsets four nodes. The largest offset introduced is 0.48 deck units. The fitted position absorbs some of the change, leaving a candidate peak near 0.4551. The 0.6 setting controls alignment eligibility. It is specific to this example.
+
+- Use `--align-parts TOL --deviation` for automatically paired shell-only parts. Only unambiguous fits reach the map. A large local edit can prevent registration.
+- Use `--deviation-pair 10 110` to compare baseline PID 10 and candidate PID 110 directly **in their supplied coordinates**. Repeat for more pairs. Explicit pairs take precedence over automatic selection and bypass fitting, even with `--align-parts`. This mode considers only supported shells on each PID. Use common units and a common frame.
+- Drag to rotate, Shift-drag to pan, scroll to zoom or choose a principal view. Pick an element or a row under **Largest retained gaps** to see its peak sample position, nearest opposite EID and number of tied faces. Change the direction to check for missing coverage. Both directions share a colour scale. Enter a positive scale maximum to compare pairs visually or clear it to restore automatic scaling.
+- Use `--json` for machine-readable results. Python callers can use `compare(a, b, align_parts=0.6, deviation=True)["deviation"]` or `compare(a, b, deviation_pairs=[(10,110)])["deviation"]`. Set `geometry=True` to include retained shell coordinates and peak locations. The CLI includes them with `--html` unless `--no-3d` is set.
+
+Each colour represents the maximum unsigned nearest-surface distance sampled at a shell's corners and each triangle's edge midpoints and centroid. Quads split on diagonal 1–3. The search uses the complete opposite shell surface. RMS weights each source shell peak equally. A tied nearest EID is one representative. These samples can miss narrow features. They do not evaluate thickness, normals, penetration, strain or solver displacements.
+
+`--preview-limit` retains the largest gaps across pairs separately for each direction (default 12,000 per direction). The map can have holes when truncated. The counts, maximum and RMS always use all supported source shells in each assessed pair. Each table lists up to 20 retained peaks. A missing node or invalid shell leaves the pair unassessed. Inspect parsing coverage for unsupported cards. Very large surfaces can take time to search even with a small display limit.
+
 ## Rigid alignment and shell remeshing in v0.25.0
 
 ```sh

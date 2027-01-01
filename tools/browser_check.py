@@ -505,8 +505,38 @@ ALIGNMENT_CHECKS = """
 """
 
 
+DEVIATION_CHECKS = """
+(()=>{
+ const canvas=el('devCanvas'), side=el('devSide'), cap=el('devMax');
+ function verify(ok,msg){if(!ok)throw Error(msg)}
+ requestAnimationFrame(()=>{
+   verify(el('devSummary').textContent.includes('80 shells'),'candidate count');
+   const ctx=canvas.getContext('2d'), pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+   let hot=0,cool=0;
+   for(let i=0;i<pixels.length;i+=4){
+     if(pixels[i]>185&&pixels[i+1]<95)hot++;
+     if(pixels[i+2]>155&&pixels[i]<60)cool++;
+   }
+   verify(hot>10&&cool>10,'colour ramp');
+   el('devRows').querySelectorAll('button')[1].click();
+   verify(el('devInfo').textContent.includes('nearest EID'),'inspection');
+   cap.value='0.3';cap.oninput();
+   verify(el('devHigh').textContent==='0.3','rescale');
+   side.value='0';side.onchange();
+   el('devTop').click();el('devWire').click();el('devIn').click();
+   requestAnimationFrame(()=>{
+     verify(el('devSummary').textContent.includes('40 shells'),'baseline count');
+     verify(el('devWire').getAttribute('aria-pressed')==='false','wire');
+     verify(document.documentElement.scrollWidth<=innerWidth,'overflow');
+     document.title='DynaDiff checks passed';
+   });
+ });
+})();
+"""
+
+
 def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, contacts=False,
-            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False, connectivity=False, solid_beam=False, failure=False, alignment=False):
+            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False, connectivity=False, solid_beam=False, failure=False, alignment=False, deviation=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
     if mesh:
@@ -548,7 +578,10 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         a,b = folder/"failure/base.k", folder/"failure/revised.k"
     if alignment:
         a,b = folder/"alignment/base.k", folder/"alignment/revised.k"
-    result = compare(a, b, align_parts=0.001 if alignment else None, failure=failure, tie_gap=0.5 if connectivity else None,
+    if deviation:
+        a,b = folder/"deviation/base.k", folder/"deviation/revised.k"
+    result = compare(a, b, align_parts=0.6 if deviation else 0.001 if alignment else None,
+                     deviation=deviation, failure=failure, tie_gap=0.5 if connectivity else None,
                      restraints=restraints, dummy_sets=[40] if restraints else (),
                      parameters=parameters, includes=includes, loads=loads, risk=risk, match=match, integrity=integrity, timestep=timestep, geometry=mesh, impact=impact, materials=materials,
                      quality_limits={"min_edge": 2} if quality else {"min_beam_length":0.5} if solid_beam else None,
@@ -588,6 +621,8 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         checks = FAILURE_CHECKS
     if alignment:
         checks = ALIGNMENT_CHECKS
+    if deviation:
+        checks = DEVIATION_CHECKS
     return report.replace("</html>", "<script>" + checks + "</script></html>")
 
 
@@ -599,10 +634,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment")]:
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation")]:
             mesh = mode not in ("table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment"), encoding="utf8")
+            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

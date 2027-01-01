@@ -22,6 +22,20 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Failure and damage review in v0.24.0
+
+```sh
+dynadiff examples/failure/base.k examples/failure/revised.k --failure --strict --html failure.html
+```
+
+Select **Linked only**. The GISSMO card for MID 30 still points to LCSDG 90, but the candidate adds a point at X = 0.25. The interpolated baseline is 0.35 and the candidate is 0.26, so the largest absolute change has a signed value of −0.09. The affected input belongs to PID 10. Switch to **All cards** to inspect the separate MAT_024 FAIL and MAT_ADD_EROSION edits for MID 31.
+
+- Search by MID, PID, keyword or source file. Use the plot selector to switch between overlays and candidate minus baseline. The slider visits knots from both curves within their shared interval.
+- Use `--failure --json` or `compare(a, b, failure=True)["failure"]` for status counts and individual records. Added, removed and modified cards take precedence over linked series changes, then usage changes, then unchanged. Check each series' `changed` flag for simultaneous edits. Usage tracks direct part IDs and total supported shell, solid and beam counts. Counts can repeat across cards for one MID.
+- Review explicit fields on GISSMO (including stochastic), DIEM, generalized damage and erosion (including OLD). Selected base inputs cover MAT_003, 015, 024, 081, 089, 098, 100, 123, 187 and 224. MAT_100 retains positional second-row fields. Run `--coverage` to identify text-only fallback blocks outside this review.
+- Positive references in LCSDG, LCREGD, LCREG, LCSRS, LCSOFT, LCDLIM, LCFLD, LCEPS12, LCEPS13, LCEPSMX, LCDM, LCFAIL and LCID_D are checked against ordinary DEFINE_CURVE inputs. LCSDG also accepts simple DEFINE_TABLE rows matched by exact axis value. Table scaling, nested tables, signed reference conventions and unresolved expressions are outside this comparison. Other fields are compared as supplied.
+- Warnings identify missing or ambiguous base materials, unsupported links and incomparable series. Differences use piecewise linear interpolation with no extrapolation. The review does not evaluate solver options, predict fracture or element deletion, or change the normal diff exit code.
+
 ## Solid and beam mesh quality in v0.23.0
 
 ```sh

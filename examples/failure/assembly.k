@@ -1,0 +1,30 @@
+$ Original MIT synthetic fixture. Comparison only.
+*NODE
+1,0,0,0
+2,10,0,0
+3,10,10,0
+4,0,10,0
+5,20,0,0
+6,20,10,0
+*ELEMENT_SHELL
+100,10,1,2,3,4
+101,11,2,5,6,3
+*PART
+Outer strip
+10,1,30
+*PART
+Inner strip
+11,1,31
+*SECTION_SHELL
+1,2
+1,1,1,1
+*MAT_024
+30,7.8e-9,210000,0.3,240,800
+*MAT_ADD_DAMAGE_GISSMO
+30,,1,5
+90,0.21,1,0.6,2,91
+*DEFINE_CURVE
+91
+1,1.2
+5,1
+10,0.8

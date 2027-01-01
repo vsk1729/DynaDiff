@@ -16,13 +16,10 @@ STYLE = """
 #matPanel #matPeak{margin:8px 0;font-weight:bold}
 """
 
-PANEL = """
-<section id="matPanel">
-<h2>Material properties and curves</h2>
-<select id="matPick" aria-label="Material"></select>
-<select id="matRole" aria-label="Curve role"></select>
+
+def chart_panel(prefix):
+    return """<select id="matRole" aria-label="Curve role"></select>
 <select id="matMode" aria-label="Plot mode"><option>Overlay</option><option>Candidate − baseline</option></select>
-<small id="matSource"></small>
 <div id="matPlot">
 <p id="matPeak"></p>
 <div id="matLegend"></div>
@@ -31,18 +28,28 @@ PANEL = """
 <output id="matRead"></output>
 <small>Deck units · Linear interpolation on the shared interval only. Use the slider to inspect knots.</small>
 </div>
+""".replace('id="mat', 'id="' + prefix)
+
+
+PANEL = """
+<section id="matPanel">
+<h2>Material properties and curves</h2>
+<select id="matPick" aria-label="Material"></select>
+<small id="matSource"></small>
+""" + chart_panel("mat") + """
 <details open><summary id="matSummary">Properties</summary>
 <div class="props"><table><thead><tr><th>Field</th><th>Baseline</th><th>Candidate</th><th>Change</th></tr></thead>
 <tbody id="matRows"></tbody></table></div></details>
 </section>
 """
 
-SCRIPT = r"""
-(()=>{
- const pick=el('matPick'), role=el('matRole'), mode=el('matMode'), slider=el('matProbe'),
-       canvas=el('matChart'), ctx=canvas.getContext('2d');
+CHART = r"""
  const fmt=n=>n==null?'—':typeof n==='number'?String(+n.toPrecision(7)):String(n);
  const signed=n=>n>0?'+'+fmt(n):fmt(n);
+ function chart(prefix){
+ const get=name=>el(prefix+name);
+ const role=get('Role'), mode=get('Mode'), slider=get('Probe'),
+       canvas=get('Chart'), ctx=canvas.getContext('2d');
  let item, pair;
  function draw(){
    if(!pair)return;
@@ -77,32 +84,48 @@ SCRIPT = r"""
    if(knot){
      ctx.setLineDash([3,3]);ctx.lineWidth=1;ctx.strokeStyle='#13283f';
      ctx.beginPath();ctx.moveTo(X(knot[0]),10);ctx.lineTo(X(knot[0]),h-31);ctx.stroke();
-     el('matRead').textContent='X = '+fmt(knot[0])+'   ·   ΔY = '+signed(knot[1]);
+     get('Read').textContent='X = '+fmt(knot[0])+'   ·   ΔY = '+signed(knot[1]);
    }
  }
- function plot(){
+ function plot(selected){
+   item=selected;
    pair=item.curves[role.value];
-   el('matPlot').hidden=role.hidden=mode.hidden=!pair;
+   get('Plot').hidden=role.hidden=mode.hidden=!pair;
    if(!pair)return;
-   const peak=pair.peak, legend=el('matLegend');
+   const peak=pair.peak, legend=get('Legend');
    mode.selectedIndex=0; mode.disabled=slider.hidden=!peak;
    slider.max=peak?pair.difference.length-1:0;
    slider.value=peak?pair.difference.findIndex(p=>p[0]===peak.x):0;
-   el('matRead').textContent='';legend.textContent='';
+   get('Read').textContent='';legend.textContent='';
    const axes=item.kind==='MAT_024'&&role.value.startsWith('lcss')?'Plastic strain → stress':
       item.kind==='MAT_024'&&role.value==='lcsr'?'Strain rate → multiplier':'X → Y';
-   el('matPeak').textContent=axes+(peak?'   ·   Peak ΔY '+signed(peak.delta)+' at X = '+fmt(peak.x):
+   get('Peak').textContent=axes+(peak?'   ·   Peak ΔY '+signed(peak.delta)+' at X = '+fmt(peak.x):
       '   ·   No comparable interval');
+   if(pair.minimum)get('Peak').textContent+=' · Min ΔY '+signed(pair.minimum.delta)+' at '+fmt(pair.minimum.x)
+     +' · Max ΔY '+signed(pair.maximum.delta)+' at '+fmt(pair.maximum.x);
    for(const [s,name,cls] of [[pair.baseline,'┄ Baseline','baseLine'],[pair.candidate,'━ Candidate','newLine']]){
      put(legend,'small',name+'   '+(s?s.label+(s.warning?' · '+s.warning:''):'absent'),cls);
    }
    canvas.style.display='block';draw();
  }
+ role.onchange=()=>plot(item);
+ slider.oninput=mode.onchange=draw;
+ window.addEventListener('resize',draw);
+ return selected=>{
+   role.textContent='';
+   for(const key of Object.keys(selected.curves).sort((a,b)=>Number(!!selected.curves[b].changed)-Number(!!selected.curves[a].changed)||b.startsWith('lcss')-a.startsWith('lcss')))
+     put(role,'option',key.toUpperCase()).value=key;
+   plot(selected);
+ };
+ }
+"""
+
+SCRIPT = "(()=>{" + CHART + r"""
+ const pick=el('matPick');
+ let item;
+ const plot=chart('mat');
  function select(){
    item=d.materials[pick.selectedIndex];
-   role.textContent='';
-   for(const key of Object.keys(item.curves).sort((a,b)=>b.startsWith('lcss')-a.startsWith('lcss')))
-     put(role,'option',key.toUpperCase()).value=key;
    el('matSource').textContent=item.sources.map((s,i)=>(s||'absent')+
       (item.parts[i].length?' · PID '+item.parts[i].join(', '):'')).join('  →  ');
    const rows=el('matRows');rows.textContent='';
@@ -114,10 +137,10 @@ SCRIPT = r"""
      for(const v of [field.toUpperCase(),p.baseline,p.candidate,signed(p.delta)])put(row,'td',fmt(v));
    }
    el('matSummary').textContent='Properties · '+count+' changed fields';
-   plot();
+   plot(item);
  }
  for(const m of d.materials)put(pick,'option',(m.changed?'● ':'')+'MID '+m.mid+' · '+m.kind+(m.title?' · '+m.title:''));
- pick.onchange=select;role.onchange=plot;slider.oninput=mode.onchange=draw;
- window.addEventListener('resize',draw);select();
+ pick.onchange=select;
+ select();
 })();
 """

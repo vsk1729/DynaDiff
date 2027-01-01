@@ -41,35 +41,43 @@ def curve(deck, cid):
     return series(label, points)
 
 
+def resolve_link(deck, field, cid, allow_table=False):
+    result = {}
+    table = deck.get(("DEFINE_TABLE", cid))
+    if table and allow_table:
+        rows, source = table
+        label = f"Table {cid} · {source}"
+        if (("DEFINE_CURVE", cid) in deck or rows.get("sfa", 1) != 1
+                or rows.get("offa", 0) != 0 or not numeric(cid) or cid <= 0):
+            result[field] = series(label, warning="Ambiguous or unsupported table")
+            return result
+        pairs = {}
+        for key, value in rows.items():
+            prefix, _, name = key.rpartition(".")
+            if name in ("value", "lcid"):
+                pairs.setdefault(prefix.split(".")[0], {})[name] = value
+        rates = [r.get("value") for r in pairs.values()]
+        if not rates or not all(map(numeric, rates)) or len(set(rates)) != len(rates):
+            result[field] = series(label, warning="Missing or duplicate table values")
+            return result
+        for rate, row in zip(rates, pairs.values()):
+            item = curve(deck, row.get("lcid"))
+            if field == "lcsdg":
+                item["lcid"] = row.get("lcid")
+            item["label"] = label + " · " + item["label"]
+            result[f"{field} @ {int(rate) if rate == int(rate) else rate}"] = item
+    else:
+        result[field] = curve(deck, cid)
+    return result
+
+
 def links(deck, kind, data):
     result = {}
     for field in CURVES.get(kind, ()):
         cid = data.get(field)
         if not cid:
             continue
-        table = deck.get(("DEFINE_TABLE", cid))
-        if table and field == "lcss":
-            rows, source = table
-            label = f"Table {cid} · {source}"
-            if (("DEFINE_CURVE", cid) in deck or rows.get("sfa", 1) != 1
-                    or rows.get("offa", 0) != 0 or not numeric(cid) or cid <= 0):
-                result[field] = series(label, warning="Ambiguous or unsupported table")
-                continue
-            pairs = {}
-            for key, value in rows.items():
-                prefix, _, name = key.rpartition(".")
-                if name in ("value", "lcid"):
-                    pairs.setdefault(prefix.split(".")[0], {})[name] = value
-            rates = [r.get("value") for r in pairs.values()]
-            if not rates or not all(map(numeric, rates)) or len(set(rates)) != len(rates):
-                result[field] = series(label, warning="Missing or duplicate table values")
-                continue
-            for rate, row in zip(rates, pairs.values()):
-                item = curve(deck, row.get("lcid"))
-                item["label"] = label + " · " + item["label"]
-                result[f"lcss @ {int(rate) if rate == int(rate) else rate}"] = item
-        else:
-            result[field] = curve(deck, cid)
+        result.update(resolve_link(deck, field, cid, field == "lcss"))
     if kind in ("MAT_024", "MAT_123") and not data.get("lcss"):
         stress = "ess" if kind == "MAT_024" else "es"
         points = [[data.get(f"eps{i}"), data.get(f"{stress}{i}")] for i in range(1, 9)

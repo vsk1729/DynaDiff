@@ -1,0 +1,10 @@
+DynaDiff MIT synthetic candidate · invented data for parser testing
+*** Warning 91001 (SYN+1)
+  shell 441 has an irregular edge
+*** Warning 91003 (SYN+3)
+  node 735 has duplicate constraints
+Number of initial penetrations = 5
+100 smallest timesteps
+element number part timestep
+shell 441 10 5.00D-07
+solid 510 11 9.00E-07

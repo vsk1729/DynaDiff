@@ -1,0 +1,10 @@
+DynaDiff MIT synthetic candidate · invented data for parser testing
+*** Warning 92001 (SYN+4)
+  initial penetration at node 905 interface 51 depth = 0.38
+1 t 0.0 dt 5.0E-07
+200 t 1.0E-04 dt 3.7E-07
+*** Warning 92002 (SYN+5)
+  timestep below target on shell 441
+*** Error 93001 (SYN+6)
+  negative volume in solid element 510
+E r r o r   t e r m i n a t i o n

@@ -1,0 +1,10 @@
+DynaDiff MIT synthetic baseline · invented data for parser testing
+*** Warning 91001 (SYN+1)
+  shell 441 has an irregular edge
+*** Warning 91002 (SYN+2)
+  node 720 has no assigned sensor
+Number of initial penetrations = 2
+100 smallest timesteps
+element number part timestep
+shell 441 10 8.00E-07
+solid 510 11 9.00E-07

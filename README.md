@@ -22,6 +22,26 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Solver diagnostic comparison in v0.29.0
+
+Compare two run folders without loading a model, or attach the same panel to a deck review.
+
+```sh
+dynadiff --diagnostics examples/diagnostics/base examples/diagnostics/revised --html solver.html
+dynadiff --diagnostics run_A/messag run_B/messag --json
+dynadiff base.k revised.k --diagnostics run_A run_B --html review.html
+```
+
+In the original synthetic example, filter for **new** and open the candidate source reference for error 93001. The invented log reports a negative volume in solid 510. The count of initial penetrations rises from 2 to 5 and the smallest sampled cycle DT falls from 7.8e−7 to 3.7e−7. The candidate stops in error. A missing warning is therefore marked **not seen**.
+
+- Supply a text file on each side or folders with `d3hsp`, `messag` and/or `mes0000`-style rank files. Folder discovery is nonrecursive and skips symlinks. Compare matching output types in the same units. Each family is grouped independently. Rank files are pooled and repeated occurrences count, so counts are not unique physical defects.
+- Recognized records include warning, error and fatal headers, optional numeric and subsystem codes, short continuation blocks, explicit initial penetration counts and depths, contact-node moves, sampled cycle DT, labeled timestep minima and common four-column smallest-timestep tables. Scanning accepts E and D exponents. Table rows use element kind, EID and PID. The minimum observed cycle DT depends on output frequency.
+- Groups use family, category, severity, code and normalized text or metric identity. Entity numbers are retained. Changed wording can split a group. Numeric rows compare maximum absolute penetration values or minimum timestep values. Other rows compare occurrences. Candidate minus baseline is the signed metric change. A lower DT can deserve review even if no warning was issued.
+- A missing group is **resolved** only with a normal candidate marker and no detected shortening. Otherwise it is **not seen**. Missing families, changed rank coverage, decoding replacements and unrecognized files can make groups **unassessed**. Review warnings and original logs before drawing conclusions. An error marker takes priority across files. This parser does not certify completion, interpret every version or language, or correlate log IDs to renumbered decks.
+- The CLI returns 1 for recognized changes including termination differences, 0 for no recognized changes and 2 for usage or input errors. Exit 0 alone does not establish solver success. A combined comparison also retains the deck exit rules. Use `--diagnostic-limit 0` for all groups. The default keeps 1,000 prioritized records with full counts. Input is read line by line and memory grows with distinct groups. Reports contain short log excerpts and file names. Review them before sharing.
+
+Python callers can use `from dynadiff_diagnostics import compare_diagnostics` and `compare_diagnostics("run_A", "run_B", limit=1000)`. The CLI JSON places that dictionary under `diagnostics`. For background on timestep output see the [Ansys explicit model breakdown guide](https://lsdyna.ansys.com/wp-content/uploads/2025/11/220616_Webinar_Explicit_Model_Breakdown_LS-DYNA.pdf).
+
 ## Contact-aware shell penetration review in v0.28.0
 
 ```sh

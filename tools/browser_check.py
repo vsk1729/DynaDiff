@@ -576,6 +576,31 @@ CONTACT_PENETRATION_CHECKS = """
 """
 
 
+DIAGNOSTIC_CHECKS = """
+(()=>{
+ const body=el('diagRows'),status=el('diagStatus'),search=el('diagQuery'),cat=el('diagCategory');
+ function check(ok,msg){if(!ok)throw Error(msg)}
+ check(body.children.length===10&&el('diagRuns').textContent.includes('ERROR termination'),'run status');
+ status.value='new';status.onchange();check(body.children.length===3,'new records');
+ search.value='93001';search.oninput();check(body.children.length===1,'code search');
+ body.querySelector('summary').click();
+ check(body.querySelector('details').open,'excerpt');
+ status.value='';search.value='';cat.value='timestep';cat.onchange();
+ check(body.children.length===4&&body.textContent.includes('cycle DT'),'time step metrics');
+ check(document.documentElement.scrollWidth<=innerWidth,'layout');
+ document.title='DynaDiff checks passed';
+})();
+"""
+
+
+def diagnostic_fixture():
+    from dynadiff_diagnostics import compare_diagnostics
+    from dynadiff_diagnostic_view import standalone
+    folder = Path(__file__).resolve().parents[1]/"examples"/"diagnostics"
+    page = standalone(compare_diagnostics(folder/"base",folder/"revised"))
+    return page.replace("</html>", "<script>"+DIAGNOSTIC_CHECKS+"</script></html>")
+
+
 def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, contacts=False,
             quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False, connectivity=False, solid_beam=False, failure=False, alignment=False, deviation=False, penetration=False, contact_penetration=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
@@ -683,10 +708,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration")]:
-            mesh = mode not in ("table", "partial", "materials", "contacts")
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics")]:
+            mesh = mode not in ("diagnostics", "table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
+            file.write_text(diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

@@ -22,6 +22,27 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Rigid alignment and shell remeshing in v0.25.0
+
+```sh
+dynadiff examples/alignment/base.k examples/alignment/revised.k --align-parts 0.001 --strict --html alignment.html
+```
+
+Open **Rigid alignment and shell remeshing** and expand **Fit details**. In this original synthetic fixture PID 10 becomes 110 after a 90° rotation about Z and translation by (12, 2, 5). Its MID also changes from 30 to 31. PID 20 becomes 120 after an out-of-plane rotation and a change from one quad to four triangles. The example returns exit 1 because the original deck records differ.
+
+Use a positive tolerance in common deck length units, well below the shortest relevant edge. Export with `--json` or `compare(a, b, align_parts=0.001)["alignment"]`. This optional pass leaves the ordinary ID diff, preview positions, exit code and `--match` results intact.
+
+| Result | Evidence |
+| --- | --- |
+| Rigid | A proper rotation and translation give unique node pairs within tolerance and identical element types and unordered connectivity with multiplicity. |
+| Remesh candidate | Shell-only parts pass a 1% relative area gate and two-way surface sampling. Every vertex, triangle centroid and triangle edge midpoint must lie within tolerance of the opposite triangulated surface. Quads split on diagonal 1–3. |
+| Ambiguous | Multiple part pairs or rotations fit. Both sides stay unpaired, even when a PID is unchanged. |
+| Unresolved or unmatched | A part lacks usable geometry or the search found no verified fit. Each unpaired PID has its own row. |
+
+The transform uses `candidate = R × baseline + translation`. Maximum and RMS gaps describe paired nodes for rigid matches and sampled distances for remesh candidates. Inspect the PART edits alongside the original cards. A remesh candidate supplies no element mapping or guarantee of continuous surface equality. Small holes, overlap, shell normal changes and altered material, thickness, contact or beam orientation definitions require separate review.
+
+The search groups supported shell, beam and solid elements by standard PART. Shell-only parts use an area centroid, other parts use the mean of distinct node positions. Candidate radii must agree within twice the tolerance. The search builds frames from the farthest radial and perpendicular directions, with up to 32 tied frames per part. It can miss noisy, heavily reshaped or split parts. Single straight beams, coincident nodes and degenerate anchors remain unresolved. Unsupported element families and empty parts are outside the search. Many similarly sized parts can make pair testing expensive. Check `--coverage` before interpreting results.
+
 ## Failure and damage review in v0.24.0
 
 ```sh
@@ -220,7 +241,7 @@ Use `compare(a, b, match=True, match_tol=0.0, match_limit=0)["match"]`. Each rec
 
 By default the detailed list retains up to 1,000 rows per entity kind. Edits and reference warnings come first, followed by unpaired records, renumbered pairs and unchanged IDs. Use `--match-limit 0` to export every pair and unpaired record. Search uses retained rows. Full counts are independent of this limit and the 3D preview cap. Large raw ID diffs and unlimited reports can require substantial memory.
 
-The mapping is advisory. The original diff, other analysis panels, exit codes and input files remain unchanged. Use consistent units and a common coordinate system. No rigid alignment, remeshing inference or translation of material, section, curve, set or contact IDs is attempted. Check parsing coverage before interpreting matches. Coincident geometry alone cannot prove engineering equivalence.
+The mapping is advisory. The original diff, other analysis panels, exit codes and input files remain unchanged. Use consistent units and a common coordinate system. Use the separate `--align-parts` pass for repositioned parts and shell remesh candidates. Material, section, curve, set and contact IDs are never translated. Check parsing coverage before interpreting matches. Coincident geometry alone cannot prove engineering equivalence.
 
 ## Deck integrity in v0.15.0
 

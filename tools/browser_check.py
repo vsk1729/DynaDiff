@@ -488,8 +488,25 @@ FAILURE_CHECKS = """
 """
 
 
+ALIGNMENT_CHECKS = """
+(()=>{
+ const body=el('alignRows'), status=el('alignStatus'), query=el('alignQuery');
+ if(body.children.length!==2 || !body.textContent.includes('MID 30 → 31'))throw Error('alignment edits');
+ status.value='remesh candidate';status.onchange();
+ if(body.children.length!==1 || !body.textContent.includes('1 → 4'))throw Error('remesh');
+ body.querySelector('summary').click();
+ if(!body.querySelector('details').open)throw Error('matrix');
+ query.value='110';query.oninput();
+ if(body.children.length)throw Error('filter');
+ status.value='';status.onchange();
+ if(body.children.length!==1 || document.documentElement.scrollWidth>innerWidth)throw Error('layout');
+ document.title='DynaDiff checks passed';
+})();
+"""
+
+
 def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, contacts=False,
-            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False, connectivity=False, solid_beam=False, failure=False):
+            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False, connectivity=False, solid_beam=False, failure=False, alignment=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
     if mesh:
@@ -529,7 +546,9 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         a,b = folder/"solid-beam/base.k", folder/"solid-beam/revised.k"
     if failure:
         a,b = folder/"failure/base.k", folder/"failure/revised.k"
-    result = compare(a, b, failure=failure, tie_gap=0.5 if connectivity else None,
+    if alignment:
+        a,b = folder/"alignment/base.k", folder/"alignment/revised.k"
+    result = compare(a, b, align_parts=0.001 if alignment else None, failure=failure, tie_gap=0.5 if connectivity else None,
                      restraints=restraints, dummy_sets=[40] if restraints else (),
                      parameters=parameters, includes=includes, loads=loads, risk=risk, match=match, integrity=integrity, timestep=timestep, geometry=mesh, impact=impact, materials=materials,
                      quality_limits={"min_edge": 2} if quality else {"min_beam_length":0.5} if solid_beam else None,
@@ -567,6 +586,8 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         checks = SOLID_BEAM_CHECKS
     if failure:
         checks = FAILURE_CHECKS
+    if alignment:
+        checks = ALIGNMENT_CHECKS
     return report.replace("</html>", "<script>" + checks + "</script></html>")
 
 
@@ -578,10 +599,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure")]:
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment")]:
             mesh = mode not in ("table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure"), encoding="utf8")
+            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

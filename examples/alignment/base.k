@@ -1,0 +1,20 @@
+$ Original MIT synthetic alignment fixture. Comparison only.
+*KEYWORD
+*PART
+Gusset
+10,1,30
+*PART
+Flange
+20,1,30
+*NODE
+1,0,0,0
+2,7,0,0
+3,1,3,0
+4,10,0,0
+5,19,0,0
+6,16,4,0
+7,10,4,0
+*ELEMENT_SHELL
+100,10,1,2,3,3
+200,20,4,5,6,7
+*END

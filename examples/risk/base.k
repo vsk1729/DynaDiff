@@ -1,0 +1,24 @@
+$ Original MIT DynaDiff risk example. Synthetic comparison only.
+*KEYWORD
+*INCLUDE
+assembly.k
+*NODE
+7,25,8,0
+8,15,8,0
+*SECTION_SHELL
+1,2
+1.2,1.2,1.2,1.2
+*MAT_024_TITLE
+Synthetic rail material
+30,8e-9,182000,0.3,300,0,0.25
+*SET_PART_LIST
+90
+10,20
+*CONSTRAINED_SPOTWELD_ID
+301
+1,9,4000,3000
+302
+2,10,4000,3000
+*CONTROL_TIMESTEP
+0,0.9,0,0,-8e-7,0,0,0
+*END

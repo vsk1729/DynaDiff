@@ -119,7 +119,7 @@ def compare_materials(left, right):
     old, before = catalog(left)
     new, after = catalog(right)
     items = []
-    for kind, mid in sorted(old.keys() | new.keys()):
+    for kind, mid in sorted(old.keys() | new.keys(), key=lambda k: (k[0], isinstance(k[1], str), k[1])):
         a, src, ca = old.get((kind, mid), ({}, None, {}))
         b, dst, cb = new.get((kind, mid), ({}, None, {}))
         props = {}

@@ -334,8 +334,27 @@ MATCH_CHECKS = """
 """
 
 
+RISK_CHECKS = """
+(()=>{
+ const get=id=>document.getElementById(id);
+ function check(ok,msg){if(!ok)throw Error("Risk check failed "+msg)}
+ const list=get("riskList"),area=get("riskArea"),priority=get("riskPriority");
+ check(get("riskBadge").textContent.includes("95 / 100")&&list.children.length===9,"score");
+ check(document.documentElement.scrollWidth<=innerWidth,"width");
+ check(list.querySelector("a").getAttribute("href")==="#weldPanel","weld link");
+ priority.value="urgent";priority.dispatchEvent(new Event("change"));
+ check(list.children.length===2,"urgent");
+ area.value="Contacts";area.dispatchEvent(new Event("change"));
+ check(list.children.length===1&&list.textContent.includes("PID [20]"),"indirect contact");
+ get("riskReset").click();
+ check(list.children.length===9&&list.textContent.includes("302"),"reset");
+ document.title="DynaDiff checks passed";
+})();
+"""
+
+
 def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, contacts=False,
-            quality=False, timestep=False, integrity=False, match=False):
+            quality=False, timestep=False, integrity=False, match=False, risk=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
     if mesh:
@@ -359,10 +378,12 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         a, b = folder/"integrity/base.k", folder/"integrity/revised.k"
     if match:
         a, b = folder/"matching/base.k", folder/"matching/revised.k"
-    result = compare(a, b, match=match, integrity=integrity, timestep=timestep, geometry=mesh, impact=impact, materials=materials,
+    if risk:
+        a,b = folder/"risk/base.k", folder/"risk/revised.k"
+    result = compare(a, b, risk=risk, match=match, integrity=integrity, timestep=timestep, geometry=mesh, impact=impact, materials=materials,
                      quality_limits={"min_edge": 2} if quality else None,
                      welds=welds, contacts=contacts,
-                     mass_units="tonne-mm" if mass else None)
+                     mass_units="tonne-mm" if mass or risk else None)
     report = render(result, a, b, 0)
     checks = MASS_CHECKS if mass else IMPACT_CHECKS if impact else MESH_CHECKS if mesh else CHECKS
     if materials:
@@ -379,6 +400,8 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         checks = INTEGRITY_CHECKS
     if match:
         checks = MATCH_CHECKS
+    if risk:
+        checks = RISK_CHECKS
     return report.replace("</html>", "<script>" + checks + "</script></html>")
 
 
@@ -390,10 +413,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match")]:
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk")]:
             mesh = mode not in ("table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match"), encoding="utf8")
+            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

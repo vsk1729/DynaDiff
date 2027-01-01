@@ -408,7 +408,7 @@ def read_deck(filename, *, audit=None, _compact=False):
 def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False,
             mass_units=None, materials=False, welds=False, contacts=False,
             quality=False, quality_limits=None, quality_limit=5000, timestep=False, timestep_limit=100,
-            integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000):
+            integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000, risk=False):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -458,27 +458,30 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     if match or match_tol != 0 or match_limit != 1000:
         from dynadiff_match import match_decks
         report["match"] = match_decks(left, right, expand, match_tol, match_limit)
-    if integrity or integrity_limit != 1000:
+    if risk or integrity or integrity_limit != 1000:
         from dynadiff_integrity import compare_integrity
         report["integrity"] = compare_integrity(left, right, expand, report["skipped"], integrity_limit)
-    if timestep or timestep_limit != 100:
+    if risk or timestep or timestep_limit != 100:
         from dynadiff_timestep import compare_timestep
         report["timestep"] = compare_timestep(left, right, expand, timestep_limit)
-    if quality or quality_limits is not None or quality_limit != 5000:
+    if risk or quality or quality_limits is not None or quality_limit != 5000:
         from dynadiff_quality import compare_quality
         report["quality"] = compare_quality(left, right, expand, quality_limits or {}, quality_limit)
-    if contacts:
+    if risk or contacts:
         from dynadiff_contacts import compare_contacts
         report["contacts"] = compare_contacts(left, right, changes)
-    if welds:
+    if risk or welds:
         from dynadiff_welds import compare_welds
         report["welds"] = compare_welds(left, right, expand, changes)
-    if materials:
+    if risk or materials:
         from dynadiff_materials import compare_materials
         report["materials"] = compare_materials(left, right)
     if mass_units is not None:
         from dynadiff_mass import compare_mass
         report["mass"] = compare_mass(left, right, mass_units, expand, report["skipped"])
+    if risk:
+        from dynadiff_risk import score_changes
+        report["risk"] = score_changes(report)
     linked = None
     if impact:
         from dynadiff_impact import analyze
@@ -496,7 +499,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.16.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.17.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -504,6 +507,7 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--risk", action="store_true", help="rank engineering changes using review rules")
     parser.add_argument("--match", action="store_true", help="match renumbered nodes, elements and parts")
     parser.add_argument("--match-tol", type=float, help="Euclidean node matching radius in deck units (default 0)")
     parser.add_argument("--match-limit", type=int, help="mapping rows per entity kind (default 1000, 0 for all)")
@@ -548,6 +552,7 @@ def main(argv=None):
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
+                         risk=args.risk,
                          match=args.match or args.match_tol is not None or args.match_limit is not None,
                          match_tol=0 if args.match_tol is None else args.match_tol,
                          match_limit=1000 if args.match_limit is None else args.match_limit,
@@ -577,16 +582,19 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if args.risk:
+            from dynadiff_risk import print_risk
+            print_risk(result["risk"])
         if "match" in result:
             from dynadiff_match import print_matches
             print_matches(result["match"])
-        if "integrity" in result:
+        if args.integrity or args.integrity_limit is not None:
             from dynadiff_integrity import print_integrity
             print_integrity(result["integrity"])
-        if "timestep" in result:
+        if args.timestep or args.timestep_limit is not None:
             from dynadiff_timestep import print_timestep
             print_timestep(result["timestep"])
-        if "quality" in result:
+        if args.quality or limits or args.quality_limit is not None:
             from dynadiff_quality import print_quality
             print_quality(result["quality"])
         if args.contacts:

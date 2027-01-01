@@ -22,6 +22,32 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Engineering change review in v0.17.0
+
+```sh
+dynadiff examples/risk/base.k examples/risk/revised.k --risk --mass-units tonne-mm --strict --html risk.html
+dynadiff examples/risk/base.k examples/risk/revised.k --risk --mass-units tonne-mm --json > risk.json
+```
+
+Start with the highest priority, filter by area or urgency, then follow the report links to the underlying checks. The synthetic example has seven edits and nine triggered rules. Removing weld 302 scores **95/100**. Changing set 90 also removes PID 20 from contact 50 (90), even though the contact card itself is unchanged.
+
+The **review-v1** policy uses the highest triggered score for each area and for the whole deck. Repeated findings increase counts only. Urgent starts at 90, high at 70, medium at 40 and low at 1. Zero means no rule triggered. These weights are engineering review suggestions. They cannot predict crash outcomes, certify a deck or establish a probability of failure.
+
+| Area | Rules and scores |
+| --- | --- |
+| Integrity | New missing reference 100, shared-node split 90, duplicate connectivity 75, mesh orphan 35 |
+| Contacts | Removed 95, membership loss 90, other edits or additions 70 |
+| Welds | Removed or reclassified 95, changed connections or new flags 85, other changes 60 |
+| Materials | Removed 90, recognized damage or failure change 85, linked curve points changed 75, other material or MID edits 70 |
+| Thickness | At least 10% change from a nonzero T1–T4 value 80, other gauge or part section assignment changes 65 |
+| Mass | Absolute estimated model mass change at least 5% scores 80, at least 1% scores 55 |
+| Timestep | Newly below scaling target 85, minimum estimate down at least 20% scores 80, control edits 70 |
+| Mesh quality | Newly failing shells 85, added failing shells 80, degraded passing shells 35 |
+
+Python callers can use `compare(a, b, risk=True, mass_units="tonne-mm")["risk"]`. The same JSON object includes policy, score, priority, area scores, warnings and ranked findings with counts, up to five examples per rule and suggested checks. Detail limits can reduce the evidence shown. The CLI keeps its usual exit codes, including 1 for differences.
+
+Review coverage warnings and the full diff even at zero. Mass requires explicit common units, complete estimator coverage and a usable baseline. Unavailable estimates can appear as null. Text-only blocks and changes outside the rules need manual review. Matching still uses deck IDs, so check renumbering separately with `--match`. The option runs multiple analyses and can increase memory and runtime on large decks.
+
 ## Mesh matching after renumbering in v0.16.0
 
 ```sh

@@ -22,6 +22,28 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Initial penetration and intersection review in v0.27.0
+
+```sh
+dynadiff examples/penetration/base.k examples/penetration/revised.k --penetration --strict --html conflicts.html
+```
+
+Open **Initial shell conflicts**. Filter by **new** and **Intersections and touches** to inspect the crossing between EIDs 103 and 203. Click either EID in either revision to locate it in the available 3D preview. Filter by PID or EID using the exact number. The original MIT fixture has three baseline conflicts and four candidate conflicts. Two are new, one worsens, one persists and one resolves. The ordinary diff returns exit 1.
+
+| Option | Use |
+| --- | --- |
+| `--penetration` | Compare supported shell pairs on different PIDs using half the sum of the two uniform thicknesses as the minimum midsurface gap. |
+| `--clearance 0.5` | Replace the thickness rule with an absolute minimum spacing of 0.5 in common deck units. Use zero to check intersections and touching only. |
+| `--penetration-self` | Include same-PID pairs. All modes skip pairs sharing any node ID, including pairs on different PIDs. |
+| `--penetration-limit 0` | Export all findings. The default retains 1,000 prioritized rows. Full counts are independent of this limit and the 3D preview cap. |
+
+The options above activate the check. Use `--json` or `compare(a, b, penetration=True)["penetration"]` to export counts, coverage and pair evidence. The screen uses the original coordinates in each deck, independent of alignment and mesh matching. It searches expanded bounding boxes, splits quads on diagonal 1–3, and checks edge crossings, vertex-to-face distances and interior edge-to-edge minima. Intersection includes coplanar contact and touching within numerical precision. A positive **deficit** measures missing clearance. It cannot measure how far a surface has travelled through another.
+
+- **New / resolved** requires the same unordered EID pair to be clear on one side. **Added / removed** indicates a missing element, including possible renumbering. Reused IDs can join unrelated geometry.
+- **Worsened / improved** prioritizes a transition into or out of midsurface intersection, then compares the clearance deficit. **Persistent** covers unchanged conflicts and repeated intersections with unavailable thickness. **Unassessed** flags a conflicting pair whose counterpart is invalid, excluded or has unknown clearance.
+- Uniform positive element corner thickness overrides section values. Missing corner values use the corresponding section value or section T1. Nonuniform, missing, offset, composite and unsupported thickness cases receive intersection checks only unless fixed clearance is supplied. Invalid geometry and higher-order shells are excluded. Review the coverage counts and `--coverage` output.
+- The search ignores contact membership, exclusions, tied and intentional overlaps, contact thickness scaling, normals and solver initialization. Confirm findings in the intended solver setup. Beam and solid faces are outside this screen. Dense overlapping geometry can generate many candidate pairs even with a small report limit.
+
 ## Interactive shell deviation heatmaps in v0.26.0
 
 ```sh

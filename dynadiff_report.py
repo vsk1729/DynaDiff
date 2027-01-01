@@ -36,6 +36,9 @@ def render(result, baseline, candidate, tol):
     if "loads" in result:
         import dynadiff_load_view
         panels.append(dynadiff_load_view)
+    if "penetration" in result:
+        import dynadiff_penetration_view
+        panels.append(dynadiff_penetration_view)
     if "deviation" in result:
         import dynadiff_deviation_view
         panels.append(dynadiff_deviation_view)

@@ -758,9 +758,9 @@ function drawScene(){
   });
   if(!targets.length&&!batch.mesh.length&&!cuts.length){ctx.fillStyle='white';ctx.fillText('No visible geometry',w/2-52,h/2)}
 }
-const locateLabels={elementQualityLocate:'Quality',qualityLocate:'Quality',timestepLocate:'Timestep',integrityLocate:'Integrity',matchLocate:'Match'};
+const locateLabels={penetrationLocate:'Penetration',elementQualityLocate:'Quality',qualityLocate:'Quality',timestepLocate:'Timestep',integrityLocate:'Integrity',matchLocate:'Match'};
 for(const action of Object.keys(locateLabels))document.addEventListener(action,event=>{
-  const {kind,id,revision}=action==='elementQualityLocate'||action==='integrityLocate'||action==='matchLocate'?event.detail:{kind:'shell',id:event.detail};
+  const {kind,id,revision}=action==='elementQualityLocate'||action==='integrityLocate'||action==='matchLocate'||action==='penetrationLocate'?event.detail:{kind:'shell',id:event.detail};
   const e=scene.items.find(item=>item.kind===kind&&item.id===id);
   if(!e||(revision&&!e[revision]))return;
   event.preventDefault();

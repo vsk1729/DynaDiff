@@ -391,8 +391,27 @@ INCLUDE_CHECKS = """
 })();
 """
 
+PARAMETER_CHECKS = """
+(()=>{
+ const get=id=>document.getElementById(id);
+ function check(ok,msg){if(!ok)throw Error("Parameter check failed "+msg)}
+ const rows=get("paramRows"),status=get("paramStatus"),search=get("paramSearch");
+ check(document.documentElement.scrollWidth<=innerWidth,"width");
+ check(rows.children.length===7,"parameters");
+ status.value="indirect";status.dispatchEvent(new Event("change"));
+ check(rows.children.length===3&&rows.textContent.includes("1.32"),"indirect");
+ [...rows.querySelectorAll("button")].find(b=>b.textContent==="GAUGE").click();
+ check(rows.children.length===1&&rows.textContent.includes("defines THICK"),"input");
+ get("paramReset").click();
+ search.value="MAT_024";search.dispatchEvent(new Event("input"));
+ check(rows.children.length===1&&rows.textContent.includes("265"),"search");
+ get("paramReset").click();
+ document.title="DynaDiff checks passed";
+})();
+"""
+
 def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, contacts=False,
-            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False):
+            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
     if mesh:
@@ -422,7 +441,9 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         a,b = folder/"loads/base.k", folder/"loads/revised.k"
     if includes:
         a,b = folder/"includes/base/main.k", folder/"includes/revised/main.k"
-    result = compare(a, b, includes=includes, loads=loads, risk=risk, match=match, integrity=integrity, timestep=timestep, geometry=mesh, impact=impact, materials=materials,
+    if parameters:
+        a,b = folder/"parameters/base.k", folder/"parameters/revised.k"
+    result = compare(a, b, parameters=parameters, includes=includes, loads=loads, risk=risk, match=match, integrity=integrity, timestep=timestep, geometry=mesh, impact=impact, materials=materials,
                      quality_limits={"min_edge": 2} if quality else None,
                      welds=welds, contacts=contacts,
                      mass_units="tonne-mm" if mass or risk else None)
@@ -448,6 +469,8 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         checks = LOAD_CHECKS
     if includes:
         checks = INCLUDE_CHECKS
+    if parameters:
+        checks = PARAMETER_CHECKS
     return report.replace("</html>", "<script>" + checks + "</script></html>")
 
 
@@ -459,10 +482,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes")]:
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters")]:
             mesh = mode not in ("table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes"), encoding="utf8")
+            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

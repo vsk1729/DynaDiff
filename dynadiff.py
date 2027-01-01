@@ -170,7 +170,7 @@ def catalog():
                 yield key, "indexed"
 
 
-def read_deck(filename, *, audit=None, _compact=False, _trace=False):
+def read_deck(filename, *, audit=None, _compact=False, _trace=False, _params=None):
     root = Path(filename).resolve().parent
     entities, skipped = {}, Counter()
     stats = {k: Counter() for k in ("core", "keyed", "layout", "text")}
@@ -211,6 +211,15 @@ def read_deck(filename, *, audit=None, _compact=False, _trace=False):
         entities[index] = (compact(kind, data) if _compact else data), source
 
     def visit(path, stack, origin=None):
+        if _params is None:
+            return parse_file(path, stack, origin)
+        _params.scopes.append({})
+        try:
+            parse_file(path, stack, origin)
+        finally:
+            _params.scopes.pop()
+
+    def parse_file(path, stack, origin):
         if path in stack or len(stack) >= 64:
             raise ValueError(f"cyclic or too deep include: {path}")
         if not path.is_relative_to(root):
@@ -232,6 +241,18 @@ def read_deck(filename, *, audit=None, _compact=False, _trace=False):
             if card and card not in SUPPORTED:
                 while rows and not rows[-1][0]:
                     rows.pop()
+                if _params is not None and card.startswith("PARAMETER"):
+                    if not rows:
+                        raise ValueError(f"empty *{card}")
+                    stats["keyed"][card] += 1
+                    for line, src in rows:
+                        if line:
+                            try:
+                                for key, data in _params.define(card, line, src, relpath if stack else "."):
+                                    entities[card, key] = data, src
+                            except ValueError as exc:
+                                raise ValueError(f"{src} · {exc}") from exc
+                    return
                 extra(card, rows, header)
                 return
             base = card.removesuffix("_TITLE")
@@ -320,6 +341,9 @@ def read_deck(filename, *, audit=None, _compact=False, _trace=False):
                         if card in SUPPORTED and card not in {"KEYWORD", "TITLE"}:
                             stats["core"][card] += 1
                         continue
+                    if (_params is not None and ("&" in line or "<" in line)
+                            and not card.startswith("PARAMETER")):
+                        line = _params.substitute(card, line, source, len(rows), pending is not None)
                     if card in {"INCLUDE", "INCLUDE_PATH", "INCLUDE_PATH_RELATIVE"}:
                         child = line.strip().replace("\\", "/")
                         if card == "INCLUDE":
@@ -414,15 +438,19 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
             mass_units=None, materials=False, welds=False, contacts=False,
             quality=False, quality_limits=None, quality_limit=5000, timestep=False, timestep_limit=100,
             integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000, risk=False, loads=False,
-            includes=False):
+            includes=False, parameters=False):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
     if not math.isfinite(tol) or tol < 0:
         raise ValueError("tolerance must be finite and nonnegative")
     old, new = {}, {}
-    left, old_skips = read_deck(baseline, audit=old, _compact=True, _trace=includes)
-    right, new_skips = read_deck(candidate, audit=new, _compact=True, _trace=includes)
+    before_params = after_params = None
+    if parameters:
+        from dynadiff_parameters import Parameters, compare_parameters
+        before_params, after_params = Parameters(), Parameters()
+    left, old_skips = read_deck(baseline, audit=old, _compact=True, _trace=includes, _params=before_params)
+    right, new_skips = read_deck(candidate, audit=new, _compact=True, _trace=includes, _params=after_params)
     changes = []
     # Only sort actual changes. Avoid constructing a union of millions of keys.
     for key in chain(left, (k for k in right if k not in left)):
@@ -461,6 +489,8 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     changes.sort(key=lambda c: (c["kind"], isinstance(c["id"], str), c["id"]))
     report = dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips),
                   audit=dict(baseline=old, candidate=new))
+    if parameters:
+        report["parameters"] = compare_parameters(before_params, after_params)
     if match or match_tol != 0 or match_limit != 1000:
         from dynadiff_match import match_decks
         report["match"] = match_decks(left, right, expand, match_tol, match_limit)
@@ -511,7 +541,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.19.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.20.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -519,6 +549,7 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--parameters", action="store_true", help="resolve numeric parameters and expressions in input order")
     parser.add_argument("--includes", action="store_true", help="compare include trees, file ownership and dependencies")
     parser.add_argument("--loads", action="store_true", help="review constraints, velocities, walls, loads, sets and curves")
     parser.add_argument("--risk", action="store_true", help="rank engineering changes using review rules")
@@ -566,7 +597,7 @@ def main(argv=None):
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
-                         risk=args.risk, loads=args.loads, includes=args.includes,
+                         risk=args.risk, loads=args.loads, includes=args.includes, parameters=args.parameters,
                          match=args.match or args.match_tol is not None or args.match_limit is not None,
                          match_tol=0 if args.match_tol is None else args.match_tol,
                          match_limit=1000 if args.match_limit is None else args.match_limit,
@@ -596,6 +627,9 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if args.parameters:
+            from dynadiff_parameters import print_parameters
+            print_parameters(result["parameters"])
         if args.includes:
             from dynadiff_includes import print_includes
             print_includes(result["includes"])

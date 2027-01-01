@@ -22,6 +22,30 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Numeric parameters and expressions in v0.20.0
+
+```sh
+dynadiff examples/parameters/base.k examples/parameters/revised.k --parameters --loads --risk --mass-units tonne-mm --strict --html parameters.html
+dynadiff examples/parameters/base.k examples/parameters/revised.k --parameters --json > parameters.json
+```
+
+In the synthetic example only GAUGE and FORCE are edited. Filter **Parameters and expressions** by **indirect** to find three formulas whose inputs changed. Select an input name to inspect its definition. Expand **Uses** to see where it feeds another formula or card field.
+
+| Derived value | Baseline | Candidate | Affected input |
+| --- | ---: | ---: | --- |
+| THICK | 1.32 | 1.10 | Section 20, four shell thicknesses |
+| YIELD | 225 | 265 | MAT24 30, SIGY |
+| PEAK in patch.k | 400 | 480 | Curve 80, second ordinate |
+
+Python callers can use `compare(a, b, parameters=True)["parameters"]`. Both decks resolve independently in read order before entity matching and optional analyses. Each definition retains its formula, numeric result, source, dependencies, use count and up to five examples per revision. A use is one dependent definition or substituted field. The ordinary change list includes numeric parameter definitions and resolved card edits. A formula edit stays visible even if its result is unchanged. Switching between equal-valued references in a card can disappear after substitution. Omit the option for the original symbolic comparison.
+
+- Supported declarations are numeric R and I pairs on `*PARAMETER` and one expression per row on `*PARAMETER_EXPRESSION`. Single suffixes LOCAL, MUTABLE and NOECHO are recognized. Names are case insensitive. Local definitions are visible in nested includes and expire on return. Mutable revisions are numbered in read order. NOECHO values are visible in reports.
+- Use whole fields such as `&thick` or `-&speed`, or comma-delimited inline expressions such as `<force/2>`. Prefer comma-delimited data. Short fixed-width substitution covers common numeric layouts. Expressions accept earlier names with or without `&`, parentheses, unary signs, `+`, `-`, `*`, `/`, `**`, and ABS, SQRT, MIN, MAX, EXP, LOG, LOG10, INT, SIN, COS, TAN, ASIN, ACOS, ATAN and ATAN2.
+- Arithmetic uses finite floating-point values, radians and real division. Integer declarations require whole results with magnitude below 2^53. The interpreter limits expressions to 512 characters and 128 syntax nodes. It only evaluates the listed arithmetic constructs.
+- Undefined or forward references, cycles, invalid arithmetic, character parameters, parameterized include paths and unsupported parameter directives stop resolution with a source diagnostic and exit 2. Check parser coverage for unsupported cards. This subset has synthetic regression tests and has not been validated against a solver run.
+
+Syntax reference for parameter declarations and functions is the [LS-DYNA R16 Keyword Manual, Volume I](https://lsdyna.ansys.com/wp-content/uploads/2025/04/LS-DYNA_Manual_Vol_I_R16.pdf#page=3506). All example inputs are original MIT fixtures.
+
 ## Include hierarchy and dependencies in v0.19.0
 
 ```sh

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dynadiff"
-version = "0.19.0"
+version = "0.20.0"
 description = "Review changes between LS-DYNA keyword decks by entity ID"
 requires-python = ">=3.10"
 readme = "README.md"
@@ -16,4 +16,4 @@ license-files = ["LICENSE", "LICENSE-PYDYNA"]
 dynadiff = "dynadiff:main"
 
 [tool.setuptools]
-py-modules = ["dynadiff", "dynadiff_report", "dynadiff_cards", "dynadiff_layouts", "dynadiff_view", "dynadiff_mesh", "dynadiff_impact", "dynadiff_mass", "dynadiff_materials", "dynadiff_material_view", "dynadiff_welds", "dynadiff_weld_view", "dynadiff_contacts", "dynadiff_contact_view", "dynadiff_quality", "dynadiff_quality_view", "dynadiff_timestep", "dynadiff_timestep_view", "dynadiff_integrity", "dynadiff_integrity_view", "dynadiff_match", "dynadiff_match_view", "dynadiff_risk", "dynadiff_risk_view", "dynadiff_loads", "dynadiff_load_view", "dynadiff_includes", "dynadiff_include_view"]
+py-modules = ["dynadiff", "dynadiff_report", "dynadiff_cards", "dynadiff_layouts", "dynadiff_view", "dynadiff_mesh", "dynadiff_impact", "dynadiff_mass", "dynadiff_materials", "dynadiff_material_view", "dynadiff_welds", "dynadiff_weld_view", "dynadiff_contacts", "dynadiff_contact_view", "dynadiff_quality", "dynadiff_quality_view", "dynadiff_timestep", "dynadiff_timestep_view", "dynadiff_integrity", "dynadiff_integrity_view", "dynadiff_match", "dynadiff_match_view", "dynadiff_risk", "dynadiff_risk_view", "dynadiff_loads", "dynadiff_load_view", "dynadiff_includes", "dynadiff_include_view", "dynadiff_parameters", "dynadiff_parameter_view"]

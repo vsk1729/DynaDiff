@@ -22,6 +22,28 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Advanced weld and tied-contact connectivity in v0.22.0
+
+```sh
+dynadiff examples/ties/base.k examples/ties/revised.k --connectivity --tie-gap 0.5 --strict --html ties.html
+dynadiff examples/ties/base.k examples/ties/revised.k --tie-gap 0.5 --json > ties.json
+```
+
+Start with **Weld endpoint changes**, then switch to **Tied surface candidates** to inspect the nearest faces. The synthetic example leaves all three weld cards unchanged.
+
+| Weld | Node | Review finding |
+| --- | ---: | --- |
+| 202 | 12 | Removed from set 50. The node has no direct shell or solid host and loses its only declared tie candidate. |
+| 201 | 11 | The gap to shell 101 grows from 0.2 to 1.2, exceeding the illustrative 0.5 threshold. |
+| 203 | 13 | The gap stays at 0.2 while the target shell moves from PID 10 to PID 30. |
+
+Python callers can use `compare(a, b, connectivity=True, tie_gap=0.5)["connectivity"]`. Supplying a gap enables the review. The gap is a user-selected geometric screening limit in common deck units. Without it the report compares distances without classifying them against a threshold. Risk scoring and exit codes remain unchanged.
+
+- **Coverage.** The review combines the existing weld and contact inventories. It screens TIED_NODES_TO_SURFACE, TIED_SURFACE_TO_SURFACE, TIED_SHELL_EDGE_TO_SURFACE and SPOTWELD contact families. Side A can be a node set or recognized weld element nodes on selected parts. Side B can be a segment set, shell set, part or part set. Only parsed shells contribute faces for target parts. See contact warnings for unavailable, ambiguous, invalid or restricted surfaces.
+- **Geometry.** A bounding box tree finds the closest point on finite triangles, including edges and corners. Quads split along corners 1–3. Equal nearest faces are counted, with one representative face and all tied target PIDs. Explicit segments have no inferred host PID. Raw coordinates drive gap comparisons independently of the node diff tolerance.
+- **Interpretation.** A candidate is geometric evidence only. This check does not reproduce solver search, shell thickness, offsets, activation, edge eligibility, contact failure or physical joint strength. Verify attachment with solver diagnostics. A removed contact can leave alternative candidates at the same node. Incomplete candidate coverage suppresses definitive loss labels.
+- **Details.** File and entity matching use existing IDs and occurrence rules. Summary counts include all assessed node/contact pairs. The two detail lists separately retain the first 1,000 review records by default. Use `--connectivity-limit 0` or `connectivity_limit=0` for all changes and flagged candidates. Large selections increase memory and runtime.
+
 ## Dummy, seatbelt and airbag comparison in v0.21.0
 
 ```sh

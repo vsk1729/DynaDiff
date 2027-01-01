@@ -170,9 +170,10 @@ def interactions(old, new):
     return counts, examples
 
 
-def compare_contacts(left, right, changes):
-    before, p, incomplete_a = inventory(left)
-    after, q, incomplete_b = inventory(right)
+def compare_contacts(left, right, changes, *, inventories=None):
+    if inventories is None:
+        inventories = inventory(left), inventory(right)
+    (before, p, incomplete_a), (after, q, incomplete_b) = inventories
     direct = {(c["kind"], c["id"]): c["fields"] for c in changes if c["kind"].startswith("CONTACT_")}
     rows = []
     for key in sorted(before.keys() | after.keys(), key=lambda k: (k[0], str(k[1]))):

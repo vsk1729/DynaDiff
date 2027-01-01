@@ -428,8 +428,27 @@ RESTRAINT_CHECKS = """
 })();
 """
 
+CONNECTIVITY_CHECKS = """
+(()=>{
+ const get=id=>document.getElementById(id);
+ function check(ok,msg){if(!ok)throw Error("Connectivity check failed "+msg)}
+ const rows=get("tieRows"),mode=get("tieMode"),status=get("tieStatus"),query=get("tieFind");
+ check(document.documentElement.scrollWidth<=innerWidth,"width");
+ check(rows.children.length===3&&rows.textContent.includes("lost all candidates"),"endpoint");
+ status.value="outside gap limit";status.dispatchEvent(new Event("change"));
+ check(rows.children.length===1&&rows.textContent.includes("201"),"threshold");
+ mode.value="ties";mode.dispatchEvent(new Event("change"));
+ check(rows.children.length===3&&rows.textContent.includes("Gap 1.2"),"gap");
+ query.value="202";query.dispatchEvent(new Event("input"));
+ check(rows.children.length===1&&rows.textContent.includes("Node 12"),"search");
+ get("tieReset").click();
+ check(mode.value==="welds"&&rows.children.length===3,"reset");
+ document.title="DynaDiff checks passed";
+})();
+"""
+
 def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, contacts=False,
-            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False):
+            quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False, connectivity=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
     if mesh:
@@ -463,7 +482,10 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         a,b = folder/"parameters/base.k", folder/"parameters/revised.k"
     if restraints:
         a,b = folder/"restraints/base.k", folder/"restraints/revised.k"
-    result = compare(a, b, restraints=restraints, dummy_sets=[40] if restraints else (),
+    if connectivity:
+        a,b = folder/"ties/base.k", folder/"ties/revised.k"
+    result = compare(a, b, tie_gap=0.5 if connectivity else None,
+                     restraints=restraints, dummy_sets=[40] if restraints else (),
                      parameters=parameters, includes=includes, loads=loads, risk=risk, match=match, integrity=integrity, timestep=timestep, geometry=mesh, impact=impact, materials=materials,
                      quality_limits={"min_edge": 2} if quality else None,
                      welds=welds, contacts=contacts,
@@ -494,6 +516,8 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         checks = PARAMETER_CHECKS
     if restraints:
         checks = RESTRAINT_CHECKS
+    if connectivity:
+        checks = CONNECTIVITY_CHECKS
     return report.replace("</html>", "<script>" + checks + "</script></html>")
 
 
@@ -505,10 +529,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints")]:
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity")]:
             mesh = mode not in ("table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints"), encoding="utf8")
+            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

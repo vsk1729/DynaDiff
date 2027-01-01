@@ -438,7 +438,8 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
             mass_units=None, materials=False, welds=False, contacts=False,
             quality=False, quality_limits=None, quality_limit=5000, timestep=False, timestep_limit=100,
             integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000, risk=False, loads=False,
-            includes=False, parameters=False, restraints=False, dummy_sets=()):
+            includes=False, parameters=False, restraints=False, dummy_sets=(),
+            connectivity=False, tie_gap=None, connectivity_limit=1000):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -512,12 +513,19 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     if risk or quality or quality_limits is not None or quality_limit != 5000:
         from dynadiff_quality import compare_quality
         report["quality"] = compare_quality(left, right, expand, quality_limits or {}, quality_limit)
-    if risk or contacts:
-        from dynadiff_contacts import compare_contacts
-        report["contacts"] = compare_contacts(left, right, changes)
-    if risk or welds:
+    connectivity = connectivity or tie_gap is not None or connectivity_limit != 1000
+    if risk or contacts or connectivity:
+        from dynadiff_contacts import compare_contacts, inventory
+        inventories = (inventory(left), inventory(right)) if connectivity else None
+        report["contacts"] = compare_contacts(left, right, changes, inventories=inventories)
+    if risk or welds or connectivity:
         from dynadiff_welds import compare_welds
         report["welds"] = compare_welds(left, right, expand, changes)
+    if connectivity:
+        from dynadiff_connectivity import compare_connectivity
+        report["connectivity"] = compare_connectivity(left, right, expand, report["welds"]["records"],
+                                                       tie_gap, connectivity_limit, inventories)
+        del inventories
     if risk or materials:
         from dynadiff_materials import compare_materials
         report["materials"] = compare_materials(left, right)
@@ -544,7 +552,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.21.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.22.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -552,6 +560,9 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--connectivity", action="store_true", help="trace weld nodes and nearest explicit tied surfaces")
+    parser.add_argument("--tie-gap", type=float, help="flag geometric gaps above this distance in deck units")
+    parser.add_argument("--connectivity-limit", type=int, help="tie review details (default 1000, 0 for all)")
     parser.add_argument("--restraints", action="store_true", help="review dummy joints, seatbelts and airbags")
     parser.add_argument("--dummy-set", type=int, action="append", default=[], metavar="NSID",
                         help="compare dummy node positions in this set, repeat for other sets")
@@ -602,6 +613,8 @@ def main(argv=None):
                                         warpage=args.max_warpage, min_edge=args.min_edge).items()
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
+                         connectivity=args.connectivity or args.connectivity_limit is not None, tie_gap=args.tie_gap,
+                         connectivity_limit=1000 if args.connectivity_limit is None else args.connectivity_limit,
                          restraints=args.restraints, dummy_sets=args.dummy_set,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
                          risk=args.risk, loads=args.loads, includes=args.includes, parameters=args.parameters,
@@ -634,6 +647,9 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if "connectivity" in result:
+            from dynadiff_connectivity import print_connectivity
+            print_connectivity(result["connectivity"])
         if args.restraints or args.dummy_set:
             from dynadiff_restraints import print_restraints
             print_restraints(result["restraints"])

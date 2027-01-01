@@ -407,7 +407,7 @@ def read_deck(filename, *, audit=None, _compact=False):
 
 def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False,
             mass_units=None, materials=False, welds=False, contacts=False,
-            quality=False, quality_limits=None, quality_limit=5000):
+            quality=False, quality_limits=None, quality_limit=5000, timestep=False, timestep_limit=100):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -454,6 +454,9 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     changes.sort(key=lambda c: (c["kind"], isinstance(c["id"], str), c["id"]))
     report = dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips),
                   audit=dict(baseline=old, candidate=new))
+    if timestep or timestep_limit != 100:
+        from dynadiff_timestep import compare_timestep
+        report["timestep"] = compare_timestep(left, right, expand, timestep_limit)
     if quality or quality_limits is not None or quality_limit != 5000:
         from dynadiff_quality import compare_quality
         report["quality"] = compare_quality(left, right, expand, quality_limits or {}, quality_limit)
@@ -486,7 +489,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.13.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.14.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -494,6 +497,8 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--timestep", action="store_true", help="screen shell timestep and mass scaling inputs")
+    parser.add_argument("--timestep-limit", type=int, help="rows per timestep ranking (default 100, 0 for all)")
     parser.add_argument("--quality", action="store_true", help="compare shell quality across both full meshes")
     parser.add_argument("--max-aspect", type=float, help="maximum edge ratio (default 5)")
     parser.add_argument("--max-skew", type=float, help="maximum corner deviation in degrees (default 45)")
@@ -531,6 +536,8 @@ def main(argv=None):
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
+                         timestep=args.timestep or args.timestep_limit is not None,
+                         timestep_limit=100 if args.timestep_limit is None else args.timestep_limit,
                          quality=args.quality or args.quality_limit is not None, quality_limits=limits or None,
                          quality_limit=5000 if args.quality_limit is None else args.quality_limit,
                          contacts=args.contacts, welds=args.welds, materials=args.materials, impact=args.impact, mass_units=args.mass_units)
@@ -553,6 +560,9 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if "timestep" in result:
+            from dynadiff_timestep import print_timestep
+            print_timestep(result["timestep"])
         if "quality" in result:
             from dynadiff_quality import print_quality
             print_quality(result["quality"])

@@ -22,6 +22,24 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Initial shell timestep and mass-scaling review in v0.14.0
+
+```sh
+dynadiff examples/timestep/base.k examples/timestep/revised.k --timestep --strict --html timestep.html
+dynadiff examples/timestep/base.k examples/timestep/revised.k --timestep --json > timestep.json
+```
+
+Open **Initial shell timestep**. In the original synthetic tonne–mm–s example the minimum moves from EID 101 at 0.90 µs to EID 102 at 0.54 µs, a 40% decrease. EID 102 itself falls from 1.44 to 0.54 µs (−62.5%). Select **Newly below target** and click the EID to locate it in the available 3D preview. The revised target is 0.90 µs. Exit 1 means deck differences were found.
+
+**Scope.** This is an initial elastic shell estimate in consistent deck units. It does not run LS-DYNA or establish the actual global timestep, stability, runtime or added mass. Check the solver's controlling elements and mass histories before drawing conclusions. The two decks must use the same unit system.
+
+- The screen follows the [LS-DYNA theory manual, section 26.3](https://lsdyna.ansys.com/wp-content/uploads/2025/04/LS-DYNA_Manual_Theory_R16.pdf#page=619) and [CONTROL_TIMESTEP definitions](https://lsdyna.ansys.com/wp-content/uploads/2025/02/LS-DYNA_Manual_Volume_I_R10.0.pdf#page=1377). It estimates plane-stress wave speed `c = sqrt(E / (RO × (1 − PR²)))`, raw step `L / c` and pre-scaling step `TSSFAC × L / c`.
+- Triangles use the shortest altitude. Quads use vector area (half the magnitude of the diagonal cross product). Divide by the smaller of longest edge and longest diagonal for ISDO 0, or by longest diagonal for ISDO 1. Warped faces are approximations. Omitted ISDO uses 0. Omitted TSSFAC uses 0.9 with a warning. Explicit nonpositive or unresolved TSSFAC, other ISDO options and repeated control cards suppress estimates.
+- The screen requires explicit PART links, noncomposite SECTION_SHELL form 2 or 16, and numeric RO, E and PR on MAT_001, MAT_003, MAT_024 or MAT_123. Check exclusions, example EIDs and parsing coverage. Higher-order or invalid shells, unsupported properties and missing nodes are excluded. Beams, solids, contact limits, bending, nonlinear stiffness, deformation, DTINIT and limiting curves are outside the calculation.
+- For conventional negative DT2MS, the target is `TSSFAC × abs(DT2MS)`. The check compares pre-scaling steps with this target. MS1ST is reported, but only initial geometry is evaluated. For a shell below target, `density_ratio = (target / step)²` estimates the local density multiplier at fixed stiffness and geometry. It cannot be interpreted as vehicle mass added. Zero DT2MS means off in this screen. Positive DT2MS, selective scaling, other advanced scaling options and unresolved inputs suppress the target comparison.
+- Use `compare(a, b, timestep=True)["timestep"]`. Each side includes control fields, coverage, per-PID minima, counts and the critical shell. Rankings cover both revisions, largest percentage reductions and matched EIDs newly below target. Added shells contribute to candidate totals separately from matched transitions. Minimum changes compare the two evaluated populations, which may differ. Review exclusions on each side.
+- All parsed shells are screened independently of 3D limits and node diff tolerance. Rankings retain 100 rows each by default. Set `--timestep-limit 0` or `timestep_limit=0` to keep all rows, with higher memory and report costs. Search uses retained rows. The ordinary diff and exit codes are unchanged.
+
 ## Shell mesh quality regression in v0.13.0
 
 ```sh

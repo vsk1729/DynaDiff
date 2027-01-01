@@ -758,7 +758,7 @@ function drawScene(){
   });
   if(!targets.length&&!batch.mesh.length&&!cuts.length){ctx.fillStyle='white';ctx.fillText('No visible geometry',w/2-52,h/2)}
 }
-if(d.quality)document.addEventListener('qualityLocate',event=>{
+if(d.quality||d.timestep)for(const action of ['qualityLocate','timestepLocate'])document.addEventListener(action,event=>{
   const e=scene.items.find(item=>item.kind==='shell'&&item.id===event.detail);
   if(!e)return;
   event.preventDefault();
@@ -771,7 +771,7 @@ if(d.quality)document.addEventListener('qualityLocate',event=>{
   const span=Math.hypot(...hi.map((v,i)=>v-lo[i]));
   if(span)zoom=Math.max(1,Math.hypot(...extent)/(2*span));
   selected=e;
-  $('inspect').textContent='SHELL '+e.id+' · PID '+(e.new||e.old).pid+' · Quality review';
+  $('inspect').textContent='SHELL '+e.id+' · PID '+(e.new||e.old).pid+(action==='qualityLocate'?' · Quality review':' · Timestep review');
   $('model').scrollIntoView({block:'center'});schedule();
 });
 function inspect(x,y){

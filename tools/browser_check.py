@@ -271,8 +271,28 @@ QUALITY_CHECKS = """
 """
 
 
+TIMESTEP_CHECKS = """
+(()=>{
+ const get=id=>document.getElementById(id);
+ function check(ok,msg){if(!ok)throw Error("Timestep check failed "+msg)}
+ const rows=get("stepRows"),order=get("stepOrder"),query=get("stepQuery");
+ check(rows.children.length===3&&get("stepStats").textContent.includes("-40%"),"minimum");
+ check(document.documentElement.scrollWidth<=innerWidth,"width");
+ order.value="newly_below";order.dispatchEvent(new Event("change"));
+ check(rows.children.length===1&&rows.textContent.includes("102"),"newly below");
+ rows.querySelector("button").click();
+ check(get("inspect").textContent.includes("SHELL 102"),"locate");
+ order.value="baseline";order.dispatchEvent(new Event("change"));
+ check(rows.children[0].textContent.includes("101"),"baseline");
+ query.value="103";query.dispatchEvent(new Event("input"));
+ check(rows.children.length===1&&rows.textContent.includes("103"),"filter");
+ document.title="DynaDiff checks passed";
+})();
+"""
+
+
 def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, contacts=False,
-            quality=False):
+            quality=False, timestep=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
     a, b = folder/"weld-a.k", folder/"weld-b.k"
     if mesh:
@@ -290,7 +310,9 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         a, b = folder/"contacts/base.k", folder/"contacts/revised.k"
     if quality:
         a, b = folder/"quality/base.k", folder/"quality/revised.k"
-    result = compare(a, b, geometry=mesh, impact=impact, materials=materials,
+    if timestep:
+        a, b = folder/"timestep/base.k", folder/"timestep/revised.k"
+    result = compare(a, b, timestep=timestep, geometry=mesh, impact=impact, materials=materials,
                      quality_limits={"min_edge": 2} if quality else None,
                      welds=welds, contacts=contacts,
                      mass_units="tonne-mm" if mass else None)
@@ -304,6 +326,8 @@ def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, c
         checks = CONTACT_CHECKS
     if quality:
         checks = QUALITY_CHECKS
+    if timestep:
+        checks = TIMESTEP_CHECKS
     return report.replace("</html>", "<script>" + checks + "</script></html>")
 
 
@@ -315,10 +339,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality")]:
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep")]:
             mesh = mode not in ("table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality"), encoding="utf8")
+            file.write_text(fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

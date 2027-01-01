@@ -18,6 +18,9 @@ def render(result, baseline, candidate, tol):
     if "risk" in result:
         import dynadiff_risk_view
         panels.append(dynadiff_risk_view)
+    if "loads" in result:
+        import dynadiff_load_view
+        panels.append(dynadiff_load_view)
     if "match" in result:
         import dynadiff_match_view
         panels.append(dynadiff_match_view)

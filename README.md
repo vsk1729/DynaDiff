@@ -22,6 +22,29 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Boundary conditions and load cases in v0.18.0
+
+```sh
+dynadiff examples/loads/base.k examples/loads/revised.k --loads --strict --html loads.html
+dynadiff examples/loads/base.k examples/loads/revised.k --loads --json > loads.json
+```
+
+Select **indirect** in the report to find unchanged cards affected by a set or curve edit. In the synthetic example, node set 40 loses node 2 and gains node 3. Both the support and the nodal load reference that set. Curve 80 changes by +4 at X = 0.01. The load uses SF = 2 and the motion uses SF = −1, so their scaled input differences are +8 and −4. Five ordinary edits produce six load review records, including three indirect changes.
+
+| Family | Supported keyword forms |
+| --- | --- |
+| Supports | `*BOUNDARY_SPC`, `_NODE`, `_SET` |
+| Prescribed motion | `*BOUNDARY_PRESCRIBED_MOTION_NODE`, `_SET`, `_RIGID` |
+| Initial velocity | `*INITIAL_VELOCITY`, `_NODE`, `_RIGID_BODY`, `_GENERATION` |
+| Loads | `*LOAD_NODE_POINT`, `*LOAD_NODE_SET`, `*LOAD_RIGID_BODY`, `*LOAD_BODY_X/Y/Z`, `*LOAD_SEGMENT_SET`, `*LOAD_SHELL_SET` |
+| Rigid walls | `*RIGIDWALL_PLANAR`, `*RIGIDWALL_PLANAR_MOVING` |
+
+Use `compare(a, b, loads=True)["loads"]` for counts, records and skipped cards. Direct edits take precedence over indirect status. Each record retains set and curve evidence alongside field changes. Unchanged records appear only for warnings. Target/DOF keys such as `40/2` identify cards without explicit IDs. Changing a key can produce removal and addition. Repeated keys and unkeyed blocks use occurrence order. The option works alongside `--risk` and leaves scoring and exit codes unchanged.
+
+- Membership counts use explicit node lists, shell lists and segment sets. Examples show up to ten lost and gained members. Generated ranges have a 250,000-entry expansion budget per set. Missing, repeated and unsupported sets are flagged. Inclusion and exclusion sets are reported separately. Implicit scope, boxes and generated velocity selectors are not expanded.
+- For LCID and LCIDDR, the signed peak is candidate minus baseline at the largest absolute difference across the combined knots of two piecewise-linear curves on their shared interval. This uses the existing curve scale and offset handling and multiplies by card SF (default 1). Missing curves, invalid points and disjoint domains suppress the peak.
+- Review declared inputs in common deck units. The comparison does not resolve coordinates, activation windows, solver defaults, superposed constraints or physical response. Check the ordinary diff for unsupported forms and text-only blocks.
+
 ## Engineering change review in v0.17.0
 
 ```sh

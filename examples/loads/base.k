@@ -1,0 +1,21 @@
+$ Original MIT synthetic load review. Illustrative deck units.
+*KEYWORD
+*INCLUDE
+setup.k
+*SET_NODE_LIST
+40
+1,2
+*DEFINE_CURVE
+80
+0,0
+0.01,10
+0.02,0
+*INITIAL_VELOCITY_NODE
+4,-15,0,0
+*BOUNDARY_SPC_NODE
+3,0,0,0,1,0,0,0
+*RIGIDWALL_PLANAR_ID
+50,Test wall
+0
+0,0,0,1,0,0,0.1
+*END

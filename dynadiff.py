@@ -408,7 +408,7 @@ def read_deck(filename, *, audit=None, _compact=False):
 def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False,
             mass_units=None, materials=False, welds=False, contacts=False,
             quality=False, quality_limits=None, quality_limit=5000, timestep=False, timestep_limit=100,
-            integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000, risk=False):
+            integrity=False, integrity_limit=1000, match=False, match_tol=0.0, match_limit=1000, risk=False, loads=False):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -458,6 +458,9 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     if match or match_tol != 0 or match_limit != 1000:
         from dynadiff_match import match_decks
         report["match"] = match_decks(left, right, expand, match_tol, match_limit)
+    if loads:
+        from dynadiff_loads import compare_loads
+        report["loads"] = compare_loads(left, right)
     if risk or integrity or integrity_limit != 1000:
         from dynadiff_integrity import compare_integrity
         report["integrity"] = compare_integrity(left, right, expand, report["skipped"], integrity_limit)
@@ -499,7 +502,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.17.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.18.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -507,6 +510,7 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--loads", action="store_true", help="review constraints, velocities, walls, loads, sets and curves")
     parser.add_argument("--risk", action="store_true", help="rank engineering changes using review rules")
     parser.add_argument("--match", action="store_true", help="match renumbered nodes, elements and parts")
     parser.add_argument("--match-tol", type=float, help="Euclidean node matching radius in deck units (default 0)")
@@ -552,7 +556,7 @@ def main(argv=None):
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
-                         risk=args.risk,
+                         risk=args.risk, loads=args.loads,
                          match=args.match or args.match_tol is not None or args.match_limit is not None,
                          match_tol=0 if args.match_tol is None else args.match_tol,
                          match_limit=1000 if args.match_limit is None else args.match_limit,
@@ -582,6 +586,9 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if args.loads:
+            from dynadiff_loads import print_loads
+            print_loads(result["loads"])
         if args.risk:
             from dynadiff_risk import print_risk
             print_risk(result["risk"])

@@ -22,6 +22,30 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Shell mesh quality regression in v0.13.0
+
+```sh
+dynadiff examples/quality/base.k examples/quality/revised.k --quality --min-edge 2 --html quality.html
+dynadiff examples/quality/base.k examples/quality/revised.k --quality --min-edge 2 --json > quality.json
+```
+
+Open **Shell quality regression** and filter by **new failure**. All five shell cards are identical across revisions. Moving nodes makes EID 101 exceed the warpage limit and EID 102 exceed the aspect limit and fall below the minimum edge length. EID 103 degrades within limits, EID 104 recovers and EID 105 remains unchanged. Click an EID to center it in the 3D preview when available. Exit 1 indicates deck differences.
+
+The defaults below are configurable DynaDiff screening choices. Use the limits and metric definitions required by your own project. Values equal to a limit pass.
+
+| Check | Definition | Example override |
+| --- | --- | --- |
+| Aspect | Longest perimeter edge divided by shortest edge | `--max-aspect 5` |
+| Warpage | Larger angle between consistently oriented triangle normals when splitting a quad along each of its two diagonals. Triangles have no warpage value. | `--max-warpage 15` |
+| Skew | Largest absolute deviation of a 3D corner angle from 60° for triangles or 90° for quads | `--max-skew 45` |
+| Minimum edge | Shortest perimeter edge in deck units. The check is off until specified. | `--min-edge 2` |
+
+- Use `compare(a, b, quality=True, quality_limits={"aspect": 5, "skew": 45, "warpage": 15, "min_edge": 2})["quality"]`. Passing thresholds also enables the check. Both decks must use the same units. The three maximum checks default to the values shown. Angles are in degrees. Comparisons allow relative roundoff of 1e-12 and absolute angular roundoff of 1e-10 degrees.
+- Full parsed ELEMENT_SHELL and ELEMENT_SHELL_THICKNESS meshes are matched by EID. The fourth node may be absent, zero or equal to the third for triangles. Shell checks use the original coordinates independently of node diff tolerance and 3D limits. Existing exit codes remain based on the ordinary diff and strict parsing.
+- Zero edges, effectively collinear corners and quads with inconsistent winding in projection onto the mean plane fail geometry. Missing nodes, higher-order shells and numerical overflow are unassessed. Check parsing coverage for unsupported inputs. Beams, solids, element formulations, solver time steps and preprocessor-specific acceptance rules are outside this check.
+- A new failure is a matched shell with at least one newly failing check, even if another check was already failing. Persistent failures, repairs, added failing shells and removals are separate. For passing shells, any worsening takes precedence over improvements. Signed deltas are candidate minus baseline. Each metric can improve or worsen independently. A shorter edge counts as worsening even with the threshold off.
+- JSON includes worst values and EIDs per revision, full counts and status totals by candidate PID (baseline PID for removals). Unchanged passing shells contribute to totals only. Detailed records default to 5,000, prioritizing new failures and then added failures, followed by other statuses in EID order within each group. Use `--quality-limit 0` or `quality_limit=0` for all review rows. Large reports require additional memory. Search and filters operate on retained rows only.
+
 ## Contact interaction review in v0.12.0
 
 ```sh

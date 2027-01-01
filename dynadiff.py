@@ -406,7 +406,8 @@ def read_deck(filename, *, audit=None, _compact=False):
 
 
 def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000, impact=False,
-            mass_units=None, materials=False, welds=False, contacts=False):
+            mass_units=None, materials=False, welds=False, contacts=False,
+            quality=False, quality_limits=None, quality_limit=5000):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -453,6 +454,9 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     changes.sort(key=lambda c: (c["kind"], isinstance(c["id"], str), c["id"]))
     report = dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips),
                   audit=dict(baseline=old, candidate=new))
+    if quality or quality_limits is not None or quality_limit != 5000:
+        from dynadiff_quality import compare_quality
+        report["quality"] = compare_quality(left, right, expand, quality_limits or {}, quality_limit)
     if contacts:
         from dynadiff_contacts import compare_contacts
         report["contacts"] = compare_contacts(left, right, changes)
@@ -482,7 +486,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.12.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.13.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
@@ -490,6 +494,12 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="emit JSON to stdout")
     parser.add_argument("--mass-units", choices=UNITS,
                         help="compare mass, CG and inertia using these input mass-length units")
+    parser.add_argument("--quality", action="store_true", help="compare shell quality across both full meshes")
+    parser.add_argument("--max-aspect", type=float, help="maximum edge ratio (default 5)")
+    parser.add_argument("--max-skew", type=float, help="maximum corner deviation in degrees (default 45)")
+    parser.add_argument("--max-warpage", type=float, help="maximum diagonal warpage in degrees (default 15)")
+    parser.add_argument("--min-edge", type=float, help="minimum edge in deck units (default off)")
+    parser.add_argument("--quality-limit", type=int, help="detailed quality rows (default 5000, 0 for all)")
     parser.add_argument("--contacts", action="store_true", help="review contact membership, friction and penalty edits")
     parser.add_argument("--welds", action="store_true", help="review weld connectivity and shared host parts")
     parser.add_argument("--materials", action="store_true", help="compare material properties and curves")
@@ -516,8 +526,13 @@ def main(argv=None):
     if args.baseline is None or args.candidate is None:
         parser.error("provide baseline and candidate decks or --list-keywords")
     try:
+        limits = {k: v for k, v in dict(aspect=args.max_aspect, skew=args.max_skew,
+                                        warpage=args.max_warpage, min_edge=args.min_edge).items()
+                  if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
                          geometry=bool(args.html and not args.no_3d), preview_limit=args.preview_limit,
+                         quality=args.quality or args.quality_limit is not None, quality_limits=limits or None,
+                         quality_limit=5000 if args.quality_limit is None else args.quality_limit,
                          contacts=args.contacts, welds=args.welds, materials=args.materials, impact=args.impact, mass_units=args.mass_units)
         if args.html:
             from dynadiff_report import render
@@ -538,6 +553,9 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
+        if "quality" in result:
+            from dynadiff_quality import print_quality
+            print_quality(result["quality"])
         if args.contacts:
             from dynadiff_contacts import print_contacts
             print_contacts(result["contacts"])

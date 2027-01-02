@@ -84,7 +84,7 @@ CHART = r"""
    if(knot){
      ctx.setLineDash([3,3]);ctx.lineWidth=1;ctx.strokeStyle='#13283f';
      ctx.beginPath();ctx.moveTo(X(knot[0]),10);ctx.lineTo(X(knot[0]),h-31);ctx.stroke();
-     get('Read').textContent='X = '+fmt(knot[0])+'   ·   ΔY = '+signed(knot[1]);
+     get('Read').textContent=(item.time?'Time = ':'X = ')+fmt(knot[0])+'   ·   ΔY = '+signed(knot[1]);
    }
  }
  function plot(selected){
@@ -97,9 +97,9 @@ CHART = r"""
    slider.max=peak?pair.difference.length-1:0;
    slider.value=peak?pair.difference.findIndex(p=>p[0]===peak.x):0;
    get('Read').textContent='';legend.textContent='';
-   const axes=item.kind==='MAT_024'&&role.value.startsWith('lcss')?'Plastic strain → stress':
+   const axes=item.time?'Time → '+role.value:item.kind==='MAT_024'&&role.value.startsWith('lcss')?'Plastic strain → stress':
       item.kind==='MAT_024'&&role.value==='lcsr'?'Strain rate → multiplier':'X → Y';
-   get('Peak').textContent=axes+(peak?'   ·   Peak ΔY '+signed(peak.delta)+' at X = '+fmt(peak.x):
+   get('Peak').textContent=axes+(peak?'   ·   Peak ΔY '+signed(peak.delta)+(item.time?' at time ':' at X = ')+fmt(peak.x):
       '   ·   No comparable interval');
    if(pair.minimum)get('Peak').textContent+=' · Min ΔY '+signed(pair.minimum.delta)+' at '+fmt(pair.minimum.x)
      +' · Max ΔY '+signed(pair.maximum.delta)+' at '+fmt(pair.maximum.x);

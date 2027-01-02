@@ -1,5 +1,4 @@
 """Reusable offline solver diagnostics panel."""
-import json
 
 STYLE = """
 #diagPanel{padding:18px;margin:12px 0;overflow-wrap:anywhere}
@@ -96,15 +95,5 @@ SCRIPT = r"""
 
 
 def standalone(report):
-    from dynadiff_report import TEMPLATE
-    head = TEMPLATE.split("</style>",1)[0].replace("Deck comparison","Solver diagnostics")
-    data = json.dumps({"diagnostics":report},allow_nan=False).replace("<",r"\u003c")
-    return head+STYLE+"""</style><header><div><b>DynaDiff</b> &nbsp; / &nbsp; LS-DYNA
-<h1>Solver run comparison</h1></div></header><main>"""+PANEL+"""</main>
-<script type="application/json" id="data">"""+data+"""</script>
-<script>
-const el=id=>document.getElementById(id),d=JSON.parse(el('data').textContent);
-function put(parent,tag,text,cls=''){
- const node=document.createElement(tag);node.textContent=text;node.className=cls;parent.append(node);return node;
-}
-"""+SCRIPT+"</script></html>"
+    from dynadiff_report import render_runs
+    return render_runs({"diagnostics":report})

@@ -14,10 +14,7 @@ def render(result, baseline, candidate, tol):
         template = template.replace("</style>", STYLE + "</style>")
         template = template.replace('<details id="coverage">', PANEL + '<details id="coverage">')
         template = template.replace("</script></html>", "</script>" + binary + "<script>" + DECODER + SCRIPT + "</script></html>")
-    panels = []
-    if "diagnostics" in result:
-        import dynadiff_diagnostic_view
-        panels.append(dynadiff_diagnostic_view)
+    panels = run_panels(result)
     if "risk" in result:
         import dynadiff_risk_view
         panels.append(dynadiff_risk_view)
@@ -372,3 +369,29 @@ el('prev').onclick=()=>{offset-=size;draw()};
 el('next').onclick=()=>{offset+=size;draw()};
 filter();
 </script></html>"""
+
+
+def run_panels(result):
+    panels = []
+    if "results" in result:
+        import dynadiff_result_view
+        panels.append(dynadiff_result_view)
+    if "diagnostics" in result:
+        import dynadiff_diagnostic_view
+        panels.append(dynadiff_diagnostic_view)
+    return panels
+
+
+def render_runs(runs):
+    panels = run_panels(runs)
+    head = TEMPLATE.split("</style>",1)[0].replace("Deck comparison","Solver run comparison")
+    data = json.dumps(runs,allow_nan=False).replace("<",r"\u003c")
+    return head+"".join(p.STYLE for p in panels)+"""</style><header><div><b>DynaDiff</b> &nbsp; / &nbsp; LS-DYNA
+<h1>Solver run comparison</h1></div></header><main>"""+"".join(p.PANEL for p in panels)+"""</main>
+<script type="application/json" id="data">"""+data+"""</script>
+<script>
+const el=id=>document.getElementById(id),d=JSON.parse(el('data').textContent);
+function put(parent,tag,text,cls=''){
+ const node=document.createElement(tag);node.textContent=text;node.className=cls;parent.append(node);return node;
+}
+"""+"".join(p.SCRIPT for p in panels)+"</script></html>"

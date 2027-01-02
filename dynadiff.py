@@ -572,11 +572,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.29.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.30.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
+    parser.add_argument("--results", nargs=2, type=Path, metavar=("OLD","NEW"),
+                        help="compare GLSTAT and MATSUM run folders or ASCII files")
+    parser.add_argument("--result-limit", type=int, default=50, help="part histories to retain (0 for all)")
     parser.add_argument("--diagnostics", nargs=2, type=Path, metavar=("OLD", "NEW"),
                         help="compare solver run folders or text logs, alone or alongside two decks")
     parser.add_argument("--diagnostic-limit", type=int, default=1000, help="diagnostic rows (0 for all)")
@@ -648,27 +651,37 @@ def main(argv=None):
         return 0
     if args.diagnostic_limit != 1000 and not args.diagnostics:
         parser.error("--diagnostic-limit requires --diagnostics")
-    diagnostics = None
-    if args.diagnostics:
-        from dynadiff_diagnostics import compare_diagnostics, print_diagnostics
-        try:
-            diagnostics = compare_diagnostics(*args.diagnostics,limit=args.diagnostic_limit)
-            if args.baseline is None and args.candidate is None:
-                for name,value in vars(args).items():
-                    if name not in ("diagnostics","diagnostic_limit","json","html") and value != parser.get_default(name):
-                        parser.error(f"--{name.replace('_','-')} requires deck inputs")
-                if args.html:
-                    from dynadiff_diagnostic_view import standalone
-                    html = standalone(diagnostics)
-                    with args.html.open("x",encoding="utf-8") as output:
-                        output.write(html)
-                if args.json:
-                    print(json.dumps({"diagnostics": diagnostics},indent=2,allow_nan=False))
-                else:
-                    print_diagnostics(diagnostics)
-                return int(diagnostics["changed"])
-        except (OSError,ValueError) as exc:
-            parser.error(str(exc))
+    if args.result_limit != 50 and not args.results:
+        parser.error("--result-limit requires --results")
+    runs = {}
+    try:
+        if args.results:
+            from dynadiff_results import compare_results, print_results
+            runs["results"] = compare_results(*args.results,limit=args.result_limit)
+        if args.diagnostics:
+            from dynadiff_diagnostics import compare_diagnostics, print_diagnostics
+            runs["diagnostics"] = compare_diagnostics(*args.diagnostics,limit=args.diagnostic_limit)
+        run_changed = any(r["changed"] for r in runs.values())
+        if runs and args.baseline is None and args.candidate is None:
+            allowed = ("diagnostics","diagnostic_limit","results","result_limit","json","html")
+            for name,value in vars(args).items():
+                if name not in allowed and value != parser.get_default(name):
+                    parser.error(f"--{name.replace('_','-')} requires deck inputs")
+            if args.html:
+                from dynadiff_report import render_runs
+                html = render_runs(runs)
+                with args.html.open("x",encoding="utf-8") as output:
+                    output.write(html)
+            if args.json:
+                print(json.dumps(runs,indent=2,allow_nan=False))
+            else:
+                if args.results:
+                    print_results(runs["results"])
+                if args.diagnostics:
+                    print_diagnostics(runs["diagnostics"])
+            return int(run_changed)
+    except (OSError,ValueError) as exc:
+        parser.error(str(exc))
     if args.baseline is None or args.candidate is None:
         parser.error("provide baseline and candidate decks or --list-keywords")
     try:
@@ -701,8 +714,7 @@ def main(argv=None):
                          quality=args.quality or args.quality_limit is not None, quality_limits=limits or None,
                          quality_limit=5000 if args.quality_limit is None else args.quality_limit,
                          contacts=args.contacts, welds=args.welds, materials=args.materials, impact=args.impact, mass_units=args.mass_units)
-        if diagnostics:
-            result["diagnostics"] = diagnostics
+        result.update(runs)
         if args.html:
             from dynadiff_report import render
             html = render(result, args.baseline, args.candidate, args.tol)
@@ -722,8 +734,10 @@ def main(argv=None):
                 detail += "  (" + " -> ".join(v or "—" for v in c["weld"]) + ")"
             print(f"{c['status']:8} {c['kind']} {c['id']}  {detail}  "
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
-        if diagnostics:
-            print_diagnostics(diagnostics)
+        if args.results:
+            print_results(runs["results"])
+        if args.diagnostics:
+            print_diagnostics(runs["diagnostics"])
         if args.failure:
             from dynadiff_failure import print_failure
             print_failure(result["failure"])
@@ -805,7 +819,7 @@ def main(argv=None):
                 print("WARNING: text-only blocks", side, dict(audit["reasons"]), file=sys.stderr)
         if args.strict:
             return 2
-    return int(bool(changes) or (args.includes and result["includes"]["changed"]) or bool(diagnostics and diagnostics["changed"]))
+    return int(bool(changes) or (args.includes and result["includes"]["changed"]) or run_changed)
 
 
 if __name__ == "__main__":

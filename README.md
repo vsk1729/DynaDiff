@@ -22,6 +22,31 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## GLSTAT and MATSUM result comparison in v0.30.0
+
+Compare two ASCII result folders, two individual histories of the same kind, or include results alongside deck and solver diagnostics.
+
+```sh
+dynadiff --results examples/results/base examples/results/revised --html energy.html
+dynadiff --results run_A/glstat run_B/glstat --json
+dynadiff base.k revised.k --results run_A run_B --diagnostics run_A run_B --html review.html
+```
+
+In the original synthetic example, the runs use different sampling intervals. At time 100 the global internal energy increases from 830 to 860. The three part contributions change by +100, −55 and −15. Select **Rail extension** to inspect part 10, change the plot to **Candidate − baseline**, and use the slider to read the signed difference over time. The numerical values are invented and have no assigned physical units.
+
+| Review | Interpretation |
+| --- | --- |
+| GLSTAT | Compare kinetic, internal, hourglass and total energies, external work, reported energy ratio, added mass and other supported labels. Each channel shows its last shared time and signed candidate minus baseline delta. |
+| Energy balance | The derived residual is the change in total energy minus the change in external work since each history's first sample. It requires complete total-energy and external-work histories. The reported energy ratio is read separately. Verify common start conditions and solver energy settings. |
+| MATSUM | Match numeric output IDs and display legend names when available. Rank parts by absolute delta. Internal energy change is the end value minus the start value over the shared MATSUM window. It is a proxy for energy absorption and can include recoverable energy. The other rankings compare values at the shared end time. |
+| Time alignment | Use linear interpolation at the union of time samples within the overlap. No extrapolation. The peak is the largest absolute difference with its original sign. A single shared instant supports an endpoint comparison only. Missing or incomplete channels are unavailable, never filled with zero. |
+
+Use consistent units and time origins. Folder discovery reads only direct files named `glstat` and `matsum`, ignoring case. Either file can be used alone. Individual file names may include an extension. The reader accepts labeled text, common MATSUM fields such as `inten`, `kinen`, `hgeng` and `+mass`, and E, D and implicit Fortran exponents. Split duplicate or decreasing restart times before comparison. Binary output, custom layouts and automatic ID remapping are outside this reader. Verify ID meaning, coverage and run completion before interpreting changes. No acceptance thresholds are imposed.
+
+Use `from dynadiff_results import compare_results` and `compare_results("run_A", "run_B", limit=50)`. The CLI JSON includes this dictionary under `results`. The default exports curves for the first 50 IDs ranked by internal energy change and keeps summaries for all parts. Use `--result-limit 0` for every curve. Search narrows the table, which displays up to 150 matches. Processing holds parsed histories in memory even with a plot limit. Exit 1 includes changes to supported values, IDs or sampling grids. Exit 0 means no recognized differences. Exit 2 covers usage and input errors.
+
+Format references include the [LS-DYNA keyword manual](https://lsdyna.ansys.com/wp-content/uploads/2025/02/LS-DYNA_Manual_Volume_I_R12.pdf) and [CrashMetrics ASCII field documentation](https://vsk1729.github.io/crashmetrics/reference/lsdyna/). The reader is dependency-free and the bundled fixtures were generated from scratch.
+
 ## Solver diagnostic comparison in v0.29.0
 
 Compare two run folders without loading a model, or attach the same panel to a deck review.

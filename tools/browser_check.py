@@ -601,6 +601,34 @@ def diagnostic_fixture():
     return page.replace("</html>", "<script>"+DIAGNOSTIC_CHECKS+"</script></html>")
 
 
+RESULT_CHECKS = """
+(()=>{
+ const body=el('resParts'),search=el('resQuery'),role=el('resRole'),mode=el('resMode');
+ function check(ok,msg){if(!ok)throw Error(msg)}
+ check(body.children.length===3&&el('resCards').children.length===4,'energy summary');
+ check(el('resChart').width>0&&el('resRead').textContent.includes('Time = 56'),'peak');
+ role.value='added mass';role.onchange();
+ mode.selectedIndex=1;mode.onchange();
+ check(el('resPeak').textContent.includes('0.17'),'mass delta');
+ search.value='rail';search.oninput();check(body.children.length===1,'filter');
+ body.querySelector('button').click();
+ check(el('resPick').value==='10'&&role.value==='internal energy','part histories');
+ const metric=el('resMetric');metric.value='added mass';metric.onchange();
+ check(body.textContent.includes('0.085'),'part mass');
+ check(document.documentElement.scrollWidth<=innerWidth,'layout');
+ document.title='DynaDiff checks passed';
+})();
+"""
+
+
+def result_fixture():
+    from dynadiff_results import compare_results
+    from dynadiff_report import render_runs
+    folder = Path(__file__).resolve().parents[1]/"examples"/"results"
+    page = render_runs({"results":compare_results(folder/"base",folder/"revised")})
+    return page.replace("</html>", "<script>"+RESULT_CHECKS+"</script></html>")
+
+
 def fixture(mesh=False, impact=False, mass=None, materials=False, welds=False, contacts=False,
             quality=False, timestep=False, integrity=False, match=False, risk=False, loads=False, includes=False, parameters=False, restraints=False, connectivity=False, solid_beam=False, failure=False, alignment=False, deviation=False, penetration=False, contact_penetration=False):
     folder = Path(__file__).resolve().parents[1] / "examples"
@@ -708,10 +736,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics")]:
-            mesh = mode not in ("diagnostics", "table", "partial", "materials", "contacts")
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics", "results")]:
+            mesh = mode not in ("results", "diagnostics", "table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
+            file.write_text(result_fixture() if mode == "results" else diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

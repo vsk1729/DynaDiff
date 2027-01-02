@@ -1,0 +1,64 @@
+$ Original synthetic histories under the DynaDiff MIT license
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 0 ( at time 0.00000E+00 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 0 0 0
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 1 ( at time 2.00000E+00 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 0 0 0
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 2 ( at time 4.00000E+00 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 0 0 0
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 3 ( at time 6.00000E+00 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -3.75 0.375 0.5
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 4 ( at time 8.00000E+00 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -7.5 0.75 1
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 5 ( at time 1.00000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -11.25 1.125 1.5
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 6 ( at time 1.20000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -15 1.5 2
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 7 ( at time 1.40000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -18.75 1.875 2.5
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 8 ( at time 1.60000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -22.5 2.25 3
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 9 ( at time 1.80000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -26.25 2.625 3.5
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 10 ( at time 2.00000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -30 3 4
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 11 ( at time 2.20000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -26.25 2.625 3.5
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 12 ( at time 2.40000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -22.5 2.25 3
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 13 ( at time 2.60000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -18.75 1.875 2.5
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 14 ( at time 2.80000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -15 1.5 2
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 15 ( at time 3.00000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -11.25 1.125 1.5
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 16 ( at time 3.20000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -7.5 0.75 1
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 17 ( at time 3.40000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 -3.75 0.375 0.5
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 18 ( at time 3.60000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 0 0 0
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 19 ( at time 3.80000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 0 0 0
+n o d a l   p r i n t   o u t   f o r   t i m e   s t e p 20 ( at time 4.00000E+01 )
+ nodal point  x-disp  y-disp  z-disp  x-vel  y-vel  z-vel  x-accl  y-accl  z-accl
+ 101  0 0 0 0 0 0 0 0 0

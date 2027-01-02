@@ -572,11 +572,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.30.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.31.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
+    parser.add_argument("--histories", nargs=2, type=Path, metavar=("OLD", "NEW"), help="compare ASCII NODOUT, RCFORC and SECFORC")
+    parser.add_argument("--history-limit", type=int, default=50, help="history IDs to plot (0 for all)")
     parser.add_argument("--results", nargs=2, type=Path, metavar=("OLD","NEW"),
                         help="compare GLSTAT and MATSUM run folders or ASCII files")
     parser.add_argument("--result-limit", type=int, default=50, help="part histories to retain (0 for all)")
@@ -653,17 +655,22 @@ def main(argv=None):
         parser.error("--diagnostic-limit requires --diagnostics")
     if args.result_limit != 50 and not args.results:
         parser.error("--result-limit requires --results")
+    if args.history_limit != 50 and not args.histories:
+        parser.error("--history-limit requires --histories")
     runs = {}
     try:
         if args.results:
             from dynadiff_results import compare_results, print_results
             runs["results"] = compare_results(*args.results,limit=args.result_limit)
+        if args.histories:
+            from dynadiff_histories import compare_histories, print_histories
+            runs["histories"] = compare_histories(*args.histories, limit=args.history_limit)
         if args.diagnostics:
             from dynadiff_diagnostics import compare_diagnostics, print_diagnostics
             runs["diagnostics"] = compare_diagnostics(*args.diagnostics,limit=args.diagnostic_limit)
         run_changed = any(r["changed"] for r in runs.values())
         if runs and args.baseline is None and args.candidate is None:
-            allowed = ("diagnostics","diagnostic_limit","results","result_limit","json","html")
+            allowed = ("histories","history_limit","diagnostics","diagnostic_limit","results","result_limit","json","html")
             for name,value in vars(args).items():
                 if name not in allowed and value != parser.get_default(name):
                     parser.error(f"--{name.replace('_','-')} requires deck inputs")
@@ -677,6 +684,8 @@ def main(argv=None):
             else:
                 if args.results:
                     print_results(runs["results"])
+                if args.histories:
+                    print_histories(runs["histories"])
                 if args.diagnostics:
                     print_diagnostics(runs["diagnostics"])
             return int(run_changed)
@@ -736,6 +745,8 @@ def main(argv=None):
                   f"[{c['baseline'] or '-'} -> {c['candidate'] or '-'}]")
         if args.results:
             print_results(runs["results"])
+        if args.histories:
+            print_histories(runs["histories"])
         if args.diagnostics:
             print_diagnostics(runs["diagnostics"])
         if args.failure:

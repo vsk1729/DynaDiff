@@ -373,6 +373,9 @@ filter();
 
 def run_panels(result):
     panels = []
+    if "histories" in result:
+        import dynadiff_history_view
+        panels.append(dynadiff_history_view)
     if "results" in result:
         import dynadiff_result_view
         panels.append(dynadiff_result_view)

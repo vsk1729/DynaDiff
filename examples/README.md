@@ -8,6 +8,7 @@ All keyword files under this folder were written from scratch for DynaDiff and a
 | rail-a.k, rail-b.k, rail-nodes.k | Original seven-node comparison fixture for MAT24, curve, thickness and constrained weld changes. |
 | weld-a.k, weld-b.k, weld-links.k | Original nine-node fixture for two connectivity edits using illustrative MAT100 links. |
 | crash/base.k, crash/revised.k, crash/structure.k | Original partial impact setup for comparing controls, output requests, contact, rigid links, damage, sets, initial conditions and belt geometry. |
+| histories/base and histories/revised (nodout, rcforc, secforc) | Original MIT synthetic triangular pulses with invented IDs, sample times and values. No solver data. |
 | results/base/glstat, results/base/matsum, results/revised/glstat, results/revised/matsum | Original MIT synthetic ASCII histories generated from mathematical curves with invented IDs, labels and values. No commercial model or solver output. |
 | diagnostics/base/d3hsp, diagnostics/base/messag, diagnostics/revised/d3hsp, diagnostics/revised/messag | Original MIT synthetic text fixtures. Codes, entities, values and message wording are invented for parser tests. No real solver output or engineering data. |
 | contact-penetration/base.k, contact-penetration/revised.k, contact-penetration/assembly.k | Original MIT example reusing the synthetic penetration panel with invented set, exclusion and thickness edits. |

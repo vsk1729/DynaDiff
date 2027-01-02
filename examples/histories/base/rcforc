@@ -1,0 +1,23 @@
+$ Original synthetic histories under the DynaDiff MIT license
+ slave 50 time 0 x 0 y 0 z 0
+ master 50 time 0 x 0 y 0 z 0
+ slave 50 time 4 x 25 y 0 z 0
+ master 50 time 4 x -25 y 0 z 0
+ slave 50 time 8 x 50 y 0 z 0
+ master 50 time 8 x -50 y 0 z 0
+ slave 50 time 12 x 75 y 0 z 0
+ master 50 time 12 x -75 y 0 z 0
+ slave 50 time 16 x 100 y 0 z 0
+ master 50 time 16 x -100 y 0 z 0
+ slave 50 time 20 x 75 y 0 z 0
+ master 50 time 20 x -75 y 0 z 0
+ slave 50 time 24 x 50 y 0 z 0
+ master 50 time 24 x -50 y 0 z 0
+ slave 50 time 28 x 25 y 0 z 0
+ master 50 time 28 x -25 y 0 z 0
+ slave 50 time 32 x 0 y 0 z 0
+ master 50 time 32 x 0 y 0 z 0
+ slave 50 time 36 x 0 y 0 z 0
+ master 50 time 36 x 0 y 0 z 0
+ slave 50 time 40 x 0 y 0 z 0
+ master 50 time 40 x 0 y 0 z 0

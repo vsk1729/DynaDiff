@@ -22,6 +22,28 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Crash pulse and force comparison in v0.31.0
+
+```sh
+dynadiff --histories examples/histories/base examples/histories/revised --html pulses.html
+dynadiff --histories run_A/rcforc run_B/rcforc --json
+dynadiff base.k revised.k --histories run_A run_B --results run_A run_B --html review.html
+```
+
+Open the report and select **RCFORC 50 side A** and **X**. The synthetic triangular force rises from a peak of 100 to 120. Both triangles have a base of 32 time units, so the signed impulse increases from 1600 to 1920. Side B has the opposite sign. Switch to the difference plot to inspect the largest pointwise change, which can differ from the difference between peaks.
+
+| Direct ASCII file | Supported records |
+| --- | --- |
+| nodout | Node ID and translational X/Y/Z acceleration in `at time` blocks with a `nodal point` header and x-accl, y-accl and z-accl labels |
+| rcforc | Contact ID with labeled time, x, y and z on one line. Slave/SURFA maps to A and master/SURFB to B. |
+| secforc | Section header with section# followed by rows of ID, time, X, Y, Z and total force. Moment and centroid continuations are excluded. |
+
+Use the same units, time origin, coordinate system and ID meanings in both runs. DynaDiff computes the resultant from each XYZ sample before linear interpolation. Each peak retains its sign and uses the earliest maximum absolute value on the shared interval. Time of peak is the run timestamp. Deltas are candidate minus baseline. Signed force impulse uses trapezoids with interpolated endpoints over a positive shared duration. No impulse is reported for acceleration or resultant magnitude.
+
+File names ignore case. Individual paths can include a suffix such as .txt. A changed grid counts as a change. Missing IDs and incomplete histories are flagged against each file’s observed time grid. No interpolation is performed across a detected gap. Split restarts before comparison. No binary input, filtering, unit conversion or automatic time alignment. These readers are tested against synthetic layouts only.
+
+`--history-limit 50` retains plots for the first 50 sources in file-type, ID and side order. All summaries remain in JSON and the CLI. Use 0 for all plots. The limit controls report size, not input memory.
+
 ## GLSTAT and MATSUM result comparison in v0.30.0
 
 Compare two ASCII result folders, two individual histories of the same kind, or include results alongside deck and solver diagnostics.

@@ -1,0 +1,5 @@
+$ Original MIT synthetic diagnostics
+100 smallest timesteps
+element number part timestep
+solid 101 10 2.0E-07
+shell 201 20 9.0E-07

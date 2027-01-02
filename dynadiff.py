@@ -441,7 +441,8 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
             includes=False, parameters=False, restraints=False, dummy_sets=(),
             connectivity=False, tie_gap=None, connectivity_limit=1000, failure=False, align_parts=None,
             deviation=False, deviation_pairs=(), penetration=False, clearance=None,
-            penetration_self=False, penetration_limit=1000, contact_penetration=False):
+            penetration_self=False, penetration_limit=1000, contact_penetration=False,
+            investigate=None, investigation_limit=100, hg_limit=None):
     """Return differences plus coverage and includes. Node tolerance is per axis."""
     if type(preview_limit) is not int or preview_limit < 1:
         raise ValueError("preview limit must be a positive integer")
@@ -492,6 +493,10 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
     changes.sort(key=lambda c: (c["kind"], isinstance(c["id"], str), c["id"]))
     report = dict(changes=changes, skipped=dict(baseline=old_skips, candidate=new_skips),
                   audit=dict(baseline=old, candidate=new))
+    if investigate is not None:
+        from dynadiff_investigation import investigate as review
+        report["investigation"] = review(left, right, changes, expand, investigate,
+                                         limit=investigation_limit, hg_limit=hg_limit)
     if failure:
         from dynadiff_failure import compare_failure
         report["failure"] = compare_failure(left, right)
@@ -572,11 +577,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.35.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.36.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
+    parser.add_argument("--investigate", nargs=2, type=Path, metavar=("OLD_RUN","NEW_RUN"),
+                        help="trace solver observations to changes in both supplied decks")
+    parser.add_argument("--investigation-limit", type=int, default=100, help="ranked leads to retain (0 for all)")
+    parser.add_argument("--hg-limit", type=float, help="flag part peak hourglass / peak internal energy above this percent")
     parser.add_argument("--gates", nargs="+", type=Path, metavar="RUN", help="check solver run directories against project limits")
     parser.add_argument("--gate-config", type=Path, help="JSON acceptance limits for --gates")
     parser.add_argument("--fail-on-warn", action="store_true", help="also block CI on WARN")
@@ -655,6 +664,10 @@ def main(argv=None):
                         help="create a new offline interactive report")
     parser.add_argument("--strict", action="store_true", help="exit 2 if any block requires text fallback")
     args = parser.parse_args(argv)
+    if not args.investigate and (args.investigation_limit != 100 or args.hg_limit is not None):
+        parser.error("--hg-limit and --investigation-limit require --investigate")
+    if args.investigate and (args.baseline is None or args.candidate is None):
+        parser.error("--investigate requires both baseline and candidate decks")
     if args.gates:
         if not args.gate_config:
             parser.error("--gates requires --gate-config")
@@ -778,7 +791,8 @@ def main(argv=None):
                                         min_beam_length=args.min_beam_length, min_orientation=args.min_orientation).items()
                   if v is not None}
         result = compare(args.baseline, args.candidate, args.tol,
-                         failure=args.failure,
+                         investigate=args.investigate, investigation_limit=args.investigation_limit,
+                         hg_limit=args.hg_limit, failure=args.failure,
                          connectivity=args.connectivity or args.connectivity_limit is not None, tie_gap=args.tie_gap,
                          connectivity_limit=1000 if args.connectivity_limit is None else args.connectivity_limit,
                          restraints=args.restraints, dummy_sets=args.dummy_set,
@@ -801,6 +815,8 @@ def main(argv=None):
                          quality_limit=5000 if args.quality_limit is None else args.quality_limit,
                          contacts=args.contacts, welds=args.welds, materials=args.materials, impact=args.impact, mass_units=args.mass_units)
         result.update(runs)
+        if args.investigate:
+            run_changed = run_changed or result["investigation"]["changed"]
         if args.html:
             from dynadiff_report import render
             html = render(result, args.baseline, args.candidate, args.tol)
@@ -826,6 +842,9 @@ def main(argv=None):
             print_histories(runs["histories"])
         if args.diagnostics:
             print_diagnostics(runs["diagnostics"])
+        if args.investigate:
+            from dynadiff_investigation import print_investigation
+            print_investigation(result["investigation"])
         if args.failure:
             from dynadiff_failure import print_failure
             print_failure(result["failure"])

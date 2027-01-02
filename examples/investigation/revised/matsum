@@ -1,0 +1,10 @@
+$ Original MIT synthetic MATSUM
+time = 0
+ mat.#= 10 inten= 0 hgeng= 0.0
+ mat.#= 20 inten= 0 hgeng= 0
+time = 10
+ mat.#= 10 inten= 100 hgeng= 1.0
+ mat.#= 20 inten= 50 hgeng= 9
+time = 20
+ mat.#= 10 inten= 200 hgeng= 2.0
+ mat.#= 20 inten= 100 hgeng= 2

@@ -150,7 +150,9 @@ def scan(path):
                     pending[3].append(" ".join(text.split())[:500])
                     continue
                 flush()
-                if PEN.search(text):
+                if re.search(r"\bnegative\s+volume\b",text,re.I):
+                    record(i,"solver","notice","",text)
+                elif PEN.search(text):
                     pending = (i,"notice","",[text])
                 elif DT.search(text) and re.search(r"too small|below|collapse|negative|controlled by",text,re.I):
                     record(i,"timestep","notice","",text)

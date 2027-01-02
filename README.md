@@ -22,6 +22,26 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Solver investigation in v0.36.0
+
+Provide the two decks first, followed by their corresponding run directories in the same order. From a checkout run
+
+```sh
+dynadiff examples/investigation/base/model.k examples/investigation/revised/model.k --investigate examples/investigation/base examples/investigation/revised --hg-limit 5 --html investigation.html
+```
+
+In this synthetic example, the negative-volume message identifies solid 101. Its minimum initial scaled Jacobian changes from +1 to −1. Inspect node 7 and material 30 in the linked edits. The timestep table lists the same element at 2e−7 versus 8e−7 in the baseline. Part 20 reaches 9 units of hourglass energy at time 10 compared with 1 in the baseline, then drops to 2. The part links to an edited shell section. Select a lead to inspect candidate references, exact file locations and field changes. These associations guide investigation. They cannot establish the physical cause of a failure.
+
+| Evidence | Scope |
+| --- | --- |
+| Solver messages | Direct ASCII d3hsp, messag and mesNNNN files. Recognized negative-volume messages, errors, warnings, error stops and timestep records. Repeated messages are grouped. Candidate-only means the matching record was absent from available baseline logs. |
+| Mesh and properties | Explicit candidate solid, shell and beam references, changed connected nodes, part, section and material. Supported solid shapes use the existing initial geometry screen. A conflicting reported PID suppresses the element trace. Verify run identity and any renumbering. |
+| MATSUM | Treat numeric IDs as PIDs. Confirm the mapping for your output. Rank nonzero complete histories by absolute peak hourglass energy. Interpolate the baseline at that time only within its coverage. The optional limit is 100 × peak absolute hourglass energy / peak absolute internal energy, with separate peak times. Missing or zero denominators leave the ratio unavailable. |
+
+Errors, negative volumes and abnormal termination appear first. Parts above the configured limit follow, then timestep entries ordered by smallest reported value, other hourglass contributors and warnings. Within the first group candidate-only observations precede repeated ones and termination markers. The default has no hourglass threshold. The demo value of 5 is illustrative. Smaller reported timesteps do not establish which element controlled every cycle.
+
+Use `--investigation-limit 100` to retain the first 100 leads (default), or 0 for all. The HTML list displays up to 250 matches per filter. Use `--json` for structured evidence. The comparison returns 1 for changed deck or recognized run data. Use `--gates` separately for acceptance decisions. Missing coverage and unsupported layouts can hide events. No solver or deformed-state database is read beyond the supported text files.
+
 ## Crash simulation acceptance gates in v0.35.0
 
 Review one or more run directories against an explicit project configuration. This standalone mode uses ASCII GLSTAT and solver logs. The example limits in [limits.json](examples/gates/limits.json) are invented for software tests. Choose limits and required channels for your own load case before using them in a decision.

@@ -373,6 +373,9 @@ filter();
 
 def run_panels(result):
     panels = []
+    if "investigation" in result:
+        import dynadiff_investigation_view
+        panels.append(dynadiff_investigation_view)
     if "gates" in result:
         import dynadiff_gate_view
         panels.append(dynadiff_gate_view)

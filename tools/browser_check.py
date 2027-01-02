@@ -601,6 +601,32 @@ def diagnostic_fixture():
     return page.replace("</html>", "<script>"+DIAGNOSTIC_CHECKS+"</script></html>")
 
 
+GATE_CHECKS = """
+(()=>{
+ const grid=el('gateGrid'),status=el('gateStatus'),search=el('gateSearch');
+ function check(ok,msg){if(!ok)throw Error(msg)}
+ check(grid.children.length===3&&el('gateSummary').textContent.includes('BLOCKED'),'acceptance');
+ check(el('gateEvidence').textContent.includes('Abnormal termination'),'termination');
+ status.value='WARN';status.onchange();
+ check(grid.children.length===1&&grid.textContent.includes('revision'),'status filter');
+ grid.querySelectorAll('button')[3].click();
+ check(el('gateEvidence').textContent.includes('at time 20'),'peak evidence');
+ search.value='aborted';search.oninput();check(!grid.children.length,'combined filters');
+ status.value='';status.onchange();check(grid.children.length===1,'search');
+ check(document.documentElement.scrollWidth<=innerWidth,'gate layout');
+ document.title='DynaDiff checks passed';
+})();
+"""
+
+
+def gate_fixture():
+    from dynadiff_gates import evaluate_runs, load_config
+    from dynadiff_report import render_runs
+    folder = Path(__file__).resolve().parents[1]/"examples"/"gates"
+    data = evaluate_runs([folder/n for n in ("reference","revision","aborted")],load_config(folder/"limits.json"))
+    return render_runs({"gates":data}).replace("</html>", "<script>"+GATE_CHECKS+"</script></html>")
+
+
 VARIANT_CHECKS = """
 (()=>{
  const metric=el('vMetric'),display=el('vDisplay'),query=el('vQuery'),cells=el('vCells');
@@ -834,10 +860,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics", "results", "histories", "pulse", "variants")]:
-            mesh = mode not in ("variants", "pulse", "histories", "results", "diagnostics", "table", "partial", "materials", "contacts")
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics", "results", "histories", "pulse", "variants", "gates")]:
+            mesh = mode not in ("gates", "variants", "pulse", "histories", "results", "diagnostics", "table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(variant_fixture() if mode == "variants" else pulse_fixture() if mode == "pulse" else history_fixture() if mode == "histories" else result_fixture() if mode == "results" else diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
+            file.write_text(gate_fixture() if mode == "gates" else variant_fixture() if mode == "variants" else pulse_fixture() if mode == "pulse" else history_fixture() if mode == "histories" else result_fixture() if mode == "results" else diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

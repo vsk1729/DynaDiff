@@ -572,11 +572,14 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.34.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.35.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
+    parser.add_argument("--gates", nargs="+", type=Path, metavar="RUN", help="check solver run directories against project limits")
+    parser.add_argument("--gate-config", type=Path, help="JSON acceptance limits for --gates")
+    parser.add_argument("--fail-on-warn", action="store_true", help="also block CI on WARN")
     parser.add_argument("--variants", nargs="+", type=Path, metavar="RUN", help="baseline followed by two or more history runs")
     parser.add_argument("--goal", action="append", help="repeat SOURCE/AXIS/METRIC=lower or higher for variant ranking")
     parser.add_argument("--goal-tolerance", type=float, default=0., help="neutral band as percent of baseline magnitude")
@@ -652,6 +655,29 @@ def main(argv=None):
                         help="create a new offline interactive report")
     parser.add_argument("--strict", action="store_true", help="exit 2 if any block requires text fallback")
     args = parser.parse_args(argv)
+    if args.gates:
+        if not args.gate_config:
+            parser.error("--gates requires --gate-config")
+        for name, value in vars(args).items():
+            if name not in {"gates","gate_config","fail_on_warn","json","html"} and value != parser.get_default(name):
+                parser.error(f"{name} is incompatible with --gates")
+        from dynadiff_gates import evaluate_runs, load_config, print_gates
+        try:
+            gates = evaluate_runs(args.gates,load_config(args.gate_config),args.fail_on_warn)
+            if args.html:
+                from dynadiff_report import render_runs
+                html = render_runs({"gates":gates})
+                with args.html.open("x",encoding="utf-8") as output:
+                    output.write(html)
+            if args.json:
+                print(json.dumps({"gates":gates},indent=2,allow_nan=False))
+            else:
+                print_gates(gates)
+            return int(gates["blocked"])
+        except (ValueError,OSError) as exc:
+            parser.error(str(exc))
+    if args.gate_config or args.fail_on_warn:
+        parser.error("--gate-config and --fail-on-warn require --gates")
     if args.variants:
         allowed = {"variants","goal","goal_tolerance","csv","json","html","cfc","time_unit",
                    "accel_unit","corridor","max_lag","similarity"}

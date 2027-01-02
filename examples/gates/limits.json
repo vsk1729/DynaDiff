@@ -1,0 +1,8 @@
+{
+  "minimum_end_time": 60,
+  "energy_ratio_error_pct": {"warn": 2, "fail": 5},
+  "energy_residual_pct": {"warn": 2, "fail": 5},
+  "hourglass_pct": {"warn": 4, "fail": 8},
+  "added_mass_pct": {"warn": 1, "fail": 2},
+  "warnings": {"warn": 0, "fail": 3}
+}

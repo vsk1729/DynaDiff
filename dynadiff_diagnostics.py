@@ -98,6 +98,8 @@ def scan(path):
                 stop = termination(text)
                 if stop:
                     flush()
+                    if stop == "error":
+                        audit.setdefault("error_stop", i)
                     audit["termination"] = stop
                     audit["termination_line"] = i
                     table = 0

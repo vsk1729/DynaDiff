@@ -22,6 +22,41 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Crash simulation acceptance gates in v0.35.0
+
+Review one or more run directories against an explicit project configuration. This standalone mode uses ASCII GLSTAT and solver logs. The example limits in [limits.json](examples/gates/limits.json) are invented for software tests. Choose limits and required channels for your own load case before using them in a decision.
+
+```sh
+dynadiff --gates examples/gates/reference examples/gates/revision examples/gates/aborted --gate-config examples/gates/limits.json --html gates.html --json
+```
+
+The synthetic reference passes. The revision raises warnings. The aborted run fails because it stops at time 40, has an error termination and exceeds several limits. This command therefore writes the dashboard and JSON, then exits 1. Select any result to see the measured value, time or log location. Filter by run name or worst status.
+
+| Configuration key | Measurement |
+| --- | --- |
+| `minimum_end_time` | Minimum required last GLSTAT time in run units. A single number. |
+| `energy_ratio_error_pct` | Largest absolute deviation of the reported energy ratio from 1, multiplied by 100. |
+| `energy_residual_pct` | Largest absolute difference between the change in total energy and the change in external work since the first sample, as a percentage of absolute first total energy. |
+| `hourglass_pct` | 100 × peak absolute hourglass energy divided by peak absolute internal energy. Peaks may occur at different times. |
+| `added_mass_pct` | Largest absolute reported percentage increase, in percentage points. |
+| `added_mass` | Largest absolute added mass in input units. No conversion between mass and percentage. |
+| `warnings` | Number of recognized warning headers across all logs. Repeated messages across ranks count separately. |
+
+Except for minimum time, each key takes an object such as `{"warn": 2, "fail": 5}`. Measurements **above** the fail limit fail, otherwise those above the warning limit warn. Equality stays in the less severe band. Use finite, nonnegative limits with warn ≤ fail. Include only the checks you require. The configuration must contain at least one check. Unknown or duplicated keys are rejected.
+
+Termination is mandatory. Include a recognized normal marker in at least one direct `d3hsp`, `messag` or `mesNNNN` file. Any recognized error, fatal header or abnormal termination overrides a normal marker. Use a clean directory per run. Requested GLSTAT checks require at least two time samples and complete channels. Missing evidence, invalid histories and zero denominators fail their checks. A normal marker alone cannot establish that the intended simulation time was reached. Set `minimum_end_time` accordingly. A pass covers the selected measurements and recognized text formats only.
+
+### Continuous integration
+
+The worst check determines run and batch status. Exit 0 allows PASS and WARN, exit 1 blocks FAIL, and exit 2 indicates invalid configuration, arguments or output errors. Use `--fail-on-warn` to block WARN while preserving its label. The JSON field `gates.blocked` reflects that decision. Use a new HTML path for each invocation.
+
+Example GitHub Actions step after installing DynaDiff and staging the run directory and limits file
+
+```yaml
+- name: Check crash run
+  run: dynadiff --gates run --gate-config limits.json --fail-on-warn --html acceptance.html --json > acceptance.json
+```
+
 ## Multi-run crash comparison in v0.34.0
 
 Compare one baseline with two or more ASCII history runs. From a checkout, create a new directory of synthetic NODOUT and SECFORC histories and generate the ranking.

@@ -601,6 +601,37 @@ def diagnostic_fixture():
     return page.replace("</html>", "<script>"+DIAGNOSTIC_CHECKS+"</script></html>")
 
 
+VARIANT_CHECKS = """
+(()=>{
+ const metric=el('vMetric'),display=el('vDisplay'),query=el('vQuery'),cells=el('vCells');
+ function check(ok,msg){if(!ok)throw Error(msg)}
+ check(el('vRuns').children.length===5&&cells.children.length===2,'ranking');
+ check(el('vRuns').textContent.includes('short coverage'),'coverage');
+ cells.children[1].querySelectorAll('button')[2].click();
+ check(el('vDetail').textContent.includes('regressed'),'select tradeoff');
+ metric.value='impulse';metric.onchange();display.value='value';display.onchange();
+ check(cells.textContent.includes('1880'),'force integral');
+ query.value='nodout';query.oninput();check(!cells.children.length,'filter');
+ metric.value='delta_v';metric.onchange();check(cells.textContent.includes('-0.5'),'velocity change');
+ check(document.documentElement.scrollWidth<=innerWidth,'variant layout');
+ document.title='DynaDiff checks passed';
+})();
+"""
+
+
+def variant_fixture():
+    from dynadiff_variants import compare_variants
+    from dynadiff_report import render_runs
+    from examples.variant_demo import generate
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)/"runs"
+        generate(folder)
+        data = compare_variants(folder/"baseline", [folder/n for n in ("balanced","softer","stiffer","repeat","partial")],
+                                goals=["NODOUT 101/X/peak=lower","SECFORC 71/X/peak=lower"],
+                                tolerance=2,time_unit="ms",accel_unit="m/s2")
+    return render_runs({"variants":data}).replace("</html>", "<script>"+VARIANT_CHECKS+"</script></html>")
+
+
 PULSE_CHECKS = """
 (()=>{
  const view=el('histView'),mode=el('histMode'),summary=el('histSummary');
@@ -803,10 +834,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics", "results", "histories", "pulse")]:
-            mesh = mode not in ("pulse", "histories", "results", "diagnostics", "table", "partial", "materials", "contacts")
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics", "results", "histories", "pulse", "variants")]:
+            mesh = mode not in ("variants", "pulse", "histories", "results", "diagnostics", "table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(pulse_fixture() if mode == "pulse" else history_fixture() if mode == "histories" else result_fixture() if mode == "results" else diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
+            file.write_text(variant_fixture() if mode == "variants" else pulse_fixture() if mode == "pulse" else history_fixture() if mode == "histories" else result_fixture() if mode == "results" else diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

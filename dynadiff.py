@@ -572,11 +572,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.33.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.34.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
+    parser.add_argument("--variants", nargs="+", type=Path, metavar="RUN", help="baseline followed by two or more history runs")
+    parser.add_argument("--goal", action="append", help="repeat SOURCE/AXIS/METRIC=lower or higher for variant ranking")
+    parser.add_argument("--goal-tolerance", type=float, default=0., help="neutral band as percent of baseline magnitude")
+    parser.add_argument("--csv", type=Path, help="create consolidated variant CSV")
     parser.add_argument("--histories", nargs=2, type=Path, metavar=("OLD", "NEW"), help="compare ASCII NODOUT, RCFORC and SECFORC")
     parser.add_argument("--similarity", action="store_true", help="score shared history channels")
     parser.add_argument("--corridor", type=float, help="band half-width as percent of baseline absolute peak (default 10)")
@@ -648,6 +652,38 @@ def main(argv=None):
                         help="create a new offline interactive report")
     parser.add_argument("--strict", action="store_true", help="exit 2 if any block requires text fallback")
     args = parser.parse_args(argv)
+    if args.variants:
+        allowed = {"variants","goal","goal_tolerance","csv","json","html","cfc","time_unit",
+                   "accel_unit","corridor","max_lag","similarity"}
+        for name, value in vars(args).items():
+            if name not in allowed and value != parser.get_default(name):
+                parser.error(f"{name} is incompatible with --variants")
+        from dynadiff_variants import compare_variants, export_csv, print_variants
+        try:
+            outputs = [p.resolve() for p in (args.csv,args.html) if p]
+            if len(set(outputs)) != len(outputs) or any(p.exists() for p in outputs):
+                parser.error("choose distinct new CSV and HTML files")
+            report = compare_variants(args.variants[0],args.variants[1:], goals=args.goal or (),
+                                      tolerance=args.goal_tolerance, cfc=args.cfc, time_unit=args.time_unit,
+                                      accel_unit=args.accel_unit, corridor=args.corridor, max_lag=args.max_lag)
+            runs = {"variants":report}
+            if args.html:
+                from dynadiff_report import render_runs
+                html = render_runs(runs)
+                with args.html.open("x", encoding="utf-8") as output:
+                    output.write(html)
+            if args.csv:
+                with args.csv.open("x",encoding="utf-8-sig",newline="") as output:
+                    export_csv(report,output)
+            if args.json:
+                print(json.dumps(runs,indent=2,allow_nan=False))
+            else:
+                print_variants(report)
+            return int(report["changed"])
+        except (ValueError,OSError,OverflowError) as exc:
+            parser.error(str(exc))
+    if args.csv or args.goal or args.goal_tolerance:
+        parser.error("--csv, --goal and --goal-tolerance require --variants")
     if args.list_keywords is not None:
         prefix = args.list_keywords.upper().lstrip("*")
         try:

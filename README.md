@@ -22,6 +22,27 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Multi-run crash comparison in v0.34.0
+
+Compare one baseline with two or more ASCII history runs. From a checkout, create a new directory of synthetic NODOUT and SECFORC histories and generate the ranking.
+
+```sh
+python examples/variant_demo.py runs
+dynadiff --variants runs/baseline runs/balanced runs/softer runs/stiffer runs/repeat runs/partial --goal "NODOUT 101/X/peak=lower" --goal "SECFORC 71/X/peak=lower" --goal-tolerance 2 --time-unit ms --accel-unit m/s2 --html variants.html --csv variants.csv
+```
+
+The example treats lower peak magnitudes as desirable for two illustrative goals. The softer variant reduces peak acceleration by 23.3% but increases section force by 12%. Select its force cell to see both values, the comparison window, lag, correlation and corridor coverage. The partial run ends before the baseline peak and stays unranked.
+
+| Choice | Interpretation |
+| --- | --- |
+| No goals | Rank by lowest mean NRMSE across X, Y and Z components with nonzero baseline peaks. Resultants are excluded from the mean. A new signal on a zero baseline prevents a similarity-only rank. Closeness describes repeatability, not safety. |
+| Repeat `--goal "SOURCE/AXIS/METRIC=lower"` or use `=higher` | Rank by fewest regressions, then most improvements, then lowest mean NRMSE. Equal scores share a rank. Other KPIs remain descriptive. Use exact source names such as `RCFORC 50 side A`. |
+| `--goal-tolerance 2` | Treat changes up to 2% of the absolute baseline as neutral. Default 0. A zero baseline has zero tolerance and undefined percentage change. Signed change is candidate minus baseline. |
+| Metrics | `peak` is absolute magnitude. `time` is the first absolute peak time, unavailable for zero peaks. `impulse` and `delta_v` are signed component integrals for forces and accelerations respectively. Use X, Y, Z or Resultant for peak and time. |
+| Outputs | `--csv` writes one row per variant and baseline KPI. `--json` includes definitions, scores and coverage. `--html` offers a searchable heatmap with up to 250 matching rows visible at once. Choose new output paths. |
+
+Supply distinct folders or individual history files with matching IDs, axes, units and time origins. Each baseline source sets its own full time window. Longer runs are clipped by interpolation. Missing, incomplete or shorter histories prevent ranking and retain available comparisons. Extra candidate sources are listed separately. Case numbers in CSV follow input order. The baseline must be complete. No automatic time shift is applied. This mode accepts `--cfc`, `--time-unit`, `--accel-unit`, `--corridor` and `--max-lag` as described below. Force units are unchanged. Without acceleration conversion, velocity change stays in acceleration × input time. Exit 1 indicates changed history data, independent of the chosen goals.
+
 ## Signal similarity in v0.33.0
 
 Compare acceleration and force histories with a known reference. From a checkout, create a fresh synthetic example directory and open the resulting HTML report.

@@ -572,12 +572,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.31.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.32.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
     parser.add_argument("--histories", nargs=2, type=Path, metavar=("OLD", "NEW"), help="compare ASCII NODOUT, RCFORC and SECFORC")
+    parser.add_argument("--cfc", type=int, choices=(60,180,600,1000), help="filter NODOUT acceleration")
+    parser.add_argument("--time-unit", choices=("s","ms","us"), help="input time unit for pulse analysis")
+    parser.add_argument("--accel-unit", choices=("m/s2","g","mm/ms2","mm/s2"), help="convert velocity change to m/s")
+    parser.add_argument("--pulse-threshold", type=float, help="resultant acceleration threshold in input units")
+    parser.add_argument("--align-node", type=int, help="align all histories at this node's first rising crossing")
     parser.add_argument("--history-limit", type=int, default=50, help="history IDs to plot (0 for all)")
     parser.add_argument("--results", nargs=2, type=Path, metavar=("OLD","NEW"),
                         help="compare GLSTAT and MATSUM run folders or ASCII files")
@@ -655,6 +660,9 @@ def main(argv=None):
         parser.error("--diagnostic-limit requires --diagnostics")
     if args.result_limit != 50 and not args.results:
         parser.error("--result-limit requires --results")
+    pulse = {k: getattr(args,k) for k in ("cfc","time_unit","accel_unit","pulse_threshold","align_node")}
+    if not args.histories and any(x is not None for x in pulse.values()):
+        parser.error("pulse options require --histories")
     if args.history_limit != 50 and not args.histories:
         parser.error("--history-limit requires --histories")
     runs = {}
@@ -664,13 +672,13 @@ def main(argv=None):
             runs["results"] = compare_results(*args.results,limit=args.result_limit)
         if args.histories:
             from dynadiff_histories import compare_histories, print_histories
-            runs["histories"] = compare_histories(*args.histories, limit=args.history_limit)
+            runs["histories"] = compare_histories(*args.histories, limit=args.history_limit, **pulse)
         if args.diagnostics:
             from dynadiff_diagnostics import compare_diagnostics, print_diagnostics
             runs["diagnostics"] = compare_diagnostics(*args.diagnostics,limit=args.diagnostic_limit)
         run_changed = any(r["changed"] for r in runs.values())
         if runs and args.baseline is None and args.candidate is None:
-            allowed = ("histories","history_limit","diagnostics","diagnostic_limit","results","result_limit","json","html")
+            allowed = (*pulse,"histories","history_limit","diagnostics","diagnostic_limit","results","result_limit","json","html")
             for name,value in vars(args).items():
                 if name not in allowed and value != parser.get_default(name):
                     parser.error(f"--{name.replace('_','-')} requires deck inputs")

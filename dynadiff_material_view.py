@@ -104,7 +104,7 @@ CHART = r"""
    if(pair.minimum)get('Peak').textContent+=' · Min ΔY '+signed(pair.minimum.delta)+' at '+fmt(pair.minimum.x)
      +' · Max ΔY '+signed(pair.maximum.delta)+' at '+fmt(pair.maximum.x);
    for(const [s,name,cls] of [[pair.baseline,'┄ Baseline','baseLine'],[pair.candidate,'━ Candidate','newLine']]){
-     put(legend,'small',name+'   '+(s?s.label+(s.warning?' · '+s.warning:''):'absent'),cls);
+     put(legend,'small',(item.raw?name.slice(0,1):name)+'   '+(s?s.label+(s.warning?' · '+s.warning:''):'absent'),cls);
    }
    canvas.style.display='block';draw();
  }

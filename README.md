@@ -22,6 +22,28 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Crash pulse filtering and alignment in v0.32.0
+
+Run this synthetic example from the repository root. Choose a new folder name for each run.
+
+```sh
+python examples/pulse_demo.py pulses
+dynadiff --histories pulses/base pulses/revised --cfc 60 --time-unit ms --accel-unit m/s2 --pulse-threshold 5 --align-node 101 --html filtered.html
+```
+
+Switch **Compare runs** to the raw versus filtered view for either run. The chart difference then means filtered minus raw. The summary table always compares candidate against baseline. The demo has X velocity changes of approximately −0.60 and −0.72 m/s.
+
+| Option | Effect |
+| --- | --- |
+| `--cfc 60` | Choose 60, 180, 600 or 1000. Filter complete NODOUT components independently and recompute resultant magnitude. Forces stay raw. Requires `--time-unit s`, `ms` or `us`. |
+| `--pulse-threshold 5` | Use a positive threshold in input acceleration units. Duration spans the first rising to last falling crossing of the sampled resultant over each full record, including intervening gaps below threshold. Starts and ends must be below threshold. |
+| `--align-node 101` | Subtract the specified node’s first rising threshold time from every history in its run. Crossings use linear interpolation after optional filtering. Original times appear in the report. An incomplete reference or missing onset stops alignment. |
+| `--accel-unit m/s2` | With a time unit, convert signed component velocity changes to m/s. Also accepts `mm/s2`, `mm/ms2` and `g` (9.80665 m/s²). Without an acceleration unit the integral stays in acceleration × input time. |
+
+Any pulse option enables trapezoidal integration of acceleration components over the shared time range. No baseline or gravity correction is applied. Force impulse stays in input units. Change status always compares original samples. Inspect pre-impact noise and threshold crossings before interpreting alignment. A change in amplitude alone can shift the crossing. Only the history panel shifts time, leaving GLSTAT, MATSUM and diagnostic timestamps intact.
+
+The CFC implementation uses a second-order Butterworth low-pass section forward and backward with a prewarped single-pass cutoff of 2.0775 × CFC Hz. It uses odd reflection for 10 ms rounded up to samples and steady endpoint initialization. DynaDiff requires at least 10 ms of samples, spacing within 0.1% of the mean and a sampling rate of at least 10 × CFC. Inspect edge effects and verify your processing requirements independently. These are engineering review tools without certification to a test standard.
+
 ## Crash pulse and force comparison in v0.31.0
 
 ```sh
@@ -40,7 +62,7 @@ Open the report and select **RCFORC 50 side A** and **X**. The synthetic triangu
 
 Use the same units, time origin, coordinate system and ID meanings in both runs. DynaDiff computes the resultant from each XYZ sample before linear interpolation. Each peak retains its sign and uses the earliest maximum absolute value on the shared interval. Time of peak is the run timestamp. Deltas are candidate minus baseline. Signed force impulse uses trapezoids with interpolated endpoints over a positive shared duration. No impulse is reported for acceleration or resultant magnitude.
 
-File names ignore case. Individual paths can include a suffix such as .txt. A changed grid counts as a change. Missing IDs and incomplete histories are flagged against each file’s observed time grid. No interpolation is performed across a detected gap. Split restarts before comparison. No binary input, filtering, unit conversion or automatic time alignment. These readers are tested against synthetic layouts only.
+File names ignore case. Individual paths can include a suffix such as .txt. A changed grid counts as a change. Missing IDs and incomplete histories are flagged against each file’s observed time grid. No interpolation is performed across a detected gap. Split restarts before comparison. Binary input is unsupported. Histories stay raw at their original times unless pulse options are selected. These readers are tested against synthetic layouts only.
 
 `--history-limit 50` retains plots for the first 50 sources in file-type, ID and side order. All summaries remain in JSON and the CLI. Use 0 for all plots. The limit controls report size, not input memory.
 

@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from dynadiff_materials import ordinate
+from dynadiff_pulse import ACCEL, SECONDS, bounds, prepare
 from dynadiff_results import compare_channel, value
 
 FAMILIES = ("nodout", "rcforc", "secforc")
@@ -102,22 +103,23 @@ def read_run(source):
     return records, grids
 
 
-def metrics(points, start, end, force):
+def metrics(points, start, end, integrate):
     clipped = [(start, ordinate(points, start))]
     clipped.extend(p for p in points if start < p[0] < end)
     if end > start:
         clipped.append((end, ordinate(points, end)))
     time, peak = max(clipped, key=lambda p: abs(p[1]))
     impulse = None
-    if force and end > start:
+    if integrate and end > start:
         try:
             impulse = fsum((b[0]-a[0])*(a[1]/2+b[1]/2) for a, b in zip(clipped, clipped[1:]))
         except OverflowError as exc:
-            raise ValueError("impulse overflow") from exc
+            raise ValueError("integral overflow") from exc
     return peak, time, impulse
 
 
-def compare_histories(baseline, candidate, limit=50):
+def compare_histories(baseline, candidate, limit=50, *, cfc=None, time_unit=None,
+                      pulse_threshold=None, align_node=None, accel_unit=None):
     if type(limit) is not int or limit < 0:
         raise ValueError("history limit must be a nonnegative integer")
     runs = [read_run(path) for path in (baseline, candidate)]
@@ -125,6 +127,9 @@ def compare_histories(baseline, candidate, limit=50):
     keys = sorted(runs[0][0].keys() | runs[1][0].keys())
     if not runs[0][1].keys() & runs[1][1].keys():
         raise ValueError("no common history file type")
+    processing = any(x is not None for x in (cfc, time_unit, pulse_threshold, align_node, accel_unit))
+    settings, originals = prepare(runs, cfc, time_unit, pulse_threshold, align_node, accel_unit) if processing else ({}, [])
+    offsets = settings.get("origins", [0., 0.])
     rows = []
     for key in keys:
         family, ident, side = key
@@ -132,27 +137,51 @@ def compare_histories(baseline, candidate, limit=50):
         grids = [g.get(family, ()) for _, g in runs]
         a, b = samples
         status = "unchanged" if a == b else "added" if not a else "removed" if not b else "modified"
+        if align_node is not None:
+            samples = [[(p[0]-origin, *p[1:]) for p in points]
+                       for points, origin in zip(samples, offsets)]
+            a, b = samples
         name = f"{family.upper()} {ident}" + (f" side {side}" if side else "")
         row = dict(name=name, status=status, metrics={}, curves={}, note="")
         if any(p and len(p) != len(g) for p, g in zip(samples, grids)):
             row["note"] = "Incomplete history"
         elif a and b and (a[0][0], a[-1][0]) != (b[0][0], b[-1][0]):
             row["note"] = "Different time ranges"
+        pulse = processing and family == "nodout"
+        retain = not limit or len(rows) < limit
+        if pulse and pulse_threshold and a and b and row["note"] != "Incomplete history":
+            spans = [bounds(points, pulse_threshold) for points in samples]
+            if all(start is not None and end is not None for start, end in spans):
+                x, y = [end-start for start, end in spans]
+                row["duration"] = [x, y, y-x]
+            else:
+                row["note"] = (row["note"]+" · " if row["note"] else "")+"Pulse duration unavailable"
+        if retain and pulse and cfc:
+            row["overlays"] = {}
         for index, axis in enumerate(("X", "Y", "Z", "Resultant"), 1):
             series = [[(p[0], p[index]) for p in points] for points in samples]
             pair = compare_channel(*series, grids, labels)
             row["curves"][axis] = pair
+            if "overlays" in row:
+                for j, side in enumerate(("baseline", "candidate")):
+                    if key in originals[j]:
+                        raw = [(p[0]-offsets[j], p[index]) for p in originals[j][key]]
+                        row["overlays"].setdefault(side, {})[axis] = compare_channel(
+                            raw, series[j], [grids[j]]*2, ["Raw", f"CFC {cfc}"])
             if not pair["overlap"]:
                 if a and b and not row["note"].startswith("Incomplete"):
                     row["note"] = "No shared time"
                 continue
             start, end = pair["overlap"]
             row["window"] = [start, end]
-            force = family != "nodout" and index < 4
-            values = [metrics(p, start, end, force) for p in series]
+            integrate = (family != "nodout" or pulse) and index < 4
+            values = [metrics(p, start, end, integrate) for p in series]
             result = {}
-            for field, (old, new) in zip(("peak", "time", "impulse"), zip(*values)):
+            for field, (old, new) in zip(("peak", "time", "delta_v" if pulse else "impulse"), zip(*values)):
                 if old is not None:
+                    if field == "delta_v" and accel_unit:
+                        scale = ACCEL[accel_unit]*SECONDS[time_unit]
+                        old, new = old*scale, new*scale
                     if not all(map(isfinite, (old, new, new-old))):
                         raise ValueError("history metric overflow")
                     result[field] = [old, new, new-old]
@@ -160,15 +189,19 @@ def compare_histories(baseline, candidate, limit=50):
         if limit and len(rows) >= limit:
             row.pop("curves")
         rows.append(row)
-    return dict(baseline=labels[0], candidate=labels[1], rows=rows,
+    return dict(processing=settings, baseline=labels[0], candidate=labels[1], rows=rows,
                 changed=any(r["status"] != "unchanged" for r in rows),
                 omitted=max(0, len(rows)-limit) if limit else 0)
 
 
 def print_histories(report):
     print("Crash pulses and forces (baseline -> candidate, signed delta)")
+    if report["processing"]:
+        print("Pulse settings", report["processing"])
     for row in report["rows"]:
         print(row["name"], row["status"], row["note"], row.get("window", ""))
+        if "duration" in row:
+            print("  duration", *row["duration"])
         for axis, fields in row["metrics"].items():
             print(" ", axis, *[f"{k} {a:g} -> {b:g} ({delta:+g})"
                                for k, (a, b, delta) in fields.items()])

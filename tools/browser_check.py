@@ -601,6 +601,38 @@ def diagnostic_fixture():
     return page.replace("</html>", "<script>"+DIAGNOSTIC_CHECKS+"</script></html>")
 
 
+PULSE_CHECKS = """
+(()=>{
+ const view=el('histView'),mode=el('histMode'),summary=el('histSummary');
+ function check(ok,msg){if(!ok)throw Error(msg)}
+ check(view.options.length===3&&summary.textContent.includes('m/s'),'pulse units');
+ check(summary.textContent.includes('duration'),'pulse duration');
+ for(const side of ['baseline','candidate']){
+   view.value=side;view.onchange();
+   check(el('histLegend').textContent.includes('Raw')&&el('histLegend').textContent.includes('CFC 60'),'overlay');
+   mode.selectedIndex=1;mode.onchange();
+   check(!mode.disabled&&el('histRead').textContent.includes('Time ='),'probe');
+ }
+ view.value='';view.onchange();
+ check(summary.textContent.includes('Velocity change')&&mode.selectedIndex===0,'restore');
+ check(document.documentElement.scrollWidth<=innerWidth,'pulse layout');
+ document.title='DynaDiff checks passed';
+})();
+"""
+
+
+def pulse_fixture():
+    from dynadiff_histories import compare_histories
+    from dynadiff_report import render_runs
+    from examples.pulse_demo import generate
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)/"runs"
+        generate(folder)
+        data = compare_histories(folder/"base", folder/"revised", cfc=60, time_unit="ms",
+                                 accel_unit="m/s2", align_node=101, pulse_threshold=5)
+    return render_runs({"histories":data}).replace("</html>", "<script>"+PULSE_CHECKS+"</script></html>")
+
+
 HISTORY_CHECKS = """
 (()=>{
  const body=el('histRows'),search=el('histQuery'),role=el('histRole'),mode=el('histMode');
@@ -762,10 +794,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics", "results", "histories")]:
-            mesh = mode not in ("histories", "results", "diagnostics", "table", "partial", "materials", "contacts")
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics", "results", "histories", "pulse")]:
+            mesh = mode not in ("pulse", "histories", "results", "diagnostics", "table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(history_fixture() if mode == "histories" else result_fixture() if mode == "results" else diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
+            file.write_text(pulse_fixture() if mode == "pulse" else history_fixture() if mode == "histories" else result_fixture() if mode == "results" else diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

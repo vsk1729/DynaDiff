@@ -17,6 +17,7 @@ STYLE = """
 #invDetail .entry{padding:8px 10px;margin-top:5px;background:white;border-left:3px solid #9eb5cb}
 #invDetail .edited{border-left-color:#db831a;background:#fff4df}
 #invDetail .note{color:#903e1c;font-weight:bold;margin:5px 0}
+#invLocate{background:#13578c;color:white;margin-top:9px;padding:7px 13px}
 #invDetail code{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:740px){#invLayout{grid-template-columns:100%}#invList{max-height:185px}}
 """
@@ -48,6 +49,14 @@ SCRIPT = r"""
    detail.textContent='';
    put(detail,'strong',f.observed);
    put(detail,'small',f.source+' · '+f.status+(f.count?' · '+f.count+' occurrence(s)':''));
+   const loc=d.scene?.locations?.[f.rank];
+   if(loc?.indices.length){
+     const button=put(detail,'button','Locate in 3D');
+     button.id='invLocate';button.onclick=()=>document.dispatchEvent(new CustomEvent('investigationLocate',{detail:f.rank}));
+     put(detail,'small',loc.indices.length+' of '+loc.total+' candidate elements in preview');
+   }else if(d.scene&&f.links.some(l=>l.kind.startsWith('ELEMENT_')||l.kind==='PART'||l.kind.startsWith('PART_'))){
+     put(detail,'div','No mapped geometry in preview. Check nodes and preview limit.','note');
+   }
    if(f.initial_jacobian)put(detail,'div','Initial minimum scaled Jacobian '+f.initial_jacobian.map(fmt).join(' → '));
    for(const note of f.notes)put(detail,'div',note,'note');
    put(detail,'h3','What to inspect');put(detail,'div',f.action);

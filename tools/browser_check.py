@@ -601,6 +601,66 @@ def diagnostic_fixture():
     return page.replace("</html>", "<script>"+DIAGNOSTIC_CHECKS+"</script></html>")
 
 
+LOCALIZATION_CHECKS = """
+(async()=>{
+ const nav=el('invList'),mesh=el('mesh'),field=el('contour'),version=el('version');
+ const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+ function check(ok,msg){if(!ok)throw Error(msg)}
+ function pixels(r,g,b){
+   const ctx=mesh.getContext('2d'),data=ctx.getImageData(0,0,mesh.width,mesh.height).data;
+   let count=0;
+   for(let i=0;i<data.length;i+=4)if(Math.abs(data[i]-r)<3&&Math.abs(data[i+1]-g)<3&&Math.abs(data[i+2]-b)<3)count++;
+   return count;
+ }
+ await next();
+ check(field.value==='negative'&&version.value==='Candidate','solver default');
+ const rect=mesh.getBoundingClientRect(),ratio=mesh.width/rect.width;
+ const data=mesh.getContext('2d').getImageData(0,0,mesh.width,mesh.height).data;
+ const red=(x,y)=>{
+   const i=4*(Math.round(y)*mesh.width+Math.round(x));
+   return data[i]===255&&data[i+1]===57&&data[i+2]===72;
+ };
+ let marker;
+ for(let y=10;!marker&&y<mesh.height-10;y++)for(let x=10;x<mesh.width-10;x++){
+   if(red(x-9*ratio,y)&&red(x+9*ratio,y)&&red(x,y-9*ratio)&&red(x,y+9*ratio)){
+     marker={clientX:rect.left+x/ratio,clientY:rect.top+y/ratio};break;
+   }
+ }
+ check(marker,'negative-volume marker');
+ for(const type of ['pointerdown','pointerup'])mesh.dispatchEvent(new PointerEvent(type,marker));
+ await next();check(mesh.dataset.faces==='6'&&!el('solverReset').hidden,'click marker');
+ el('solverReset').click();await next();
+ el('cutX').click();el('show-modified').click();
+ el('invLocate').click();await next();
+ check(!el('cutX').checked&&mesh.dataset.faces==='6'&&pixels(255,57,72)>150,'negative solid');
+ check(el('inspect').textContent.includes('101')&&!el('solverReset').hidden,'focused finding');
+ nav.children[1].click();check(!el('invLocate'),'no location for termination');
+ nav.children[2].click();el('invLocate').click();await next();
+ check(field.value==='hourglass'&&mesh.dataset.faces==='39'&&pixels(252,72,42)>150,'hot part');
+ el('solverReset').click();await next();
+ check(mesh.dataset.faces==='273'&&el('solverReset').hidden,'context restored');
+ field.value='hgRatio';field.onchange();await next();
+ check(el('solverScale').textContent.includes('9%'),'ratio legend');
+ nav.children[3].click();el('invLocate').click();await next();
+ check(field.value==='limiter'&&pixels(255,181,44)>150,'timestep solid');
+ check(document.documentElement.scrollWidth<=innerWidth,'solver layout');
+ version.value='Baseline';version.onchange();await next();
+ check(field.value==='changes'&&el('solverKey').hidden,'baseline reset');
+ document.title='DynaDiff checks passed';
+})().catch(error=>{document.title='DynaDiff error '+error.message;throw error});
+"""
+
+
+def localization_fixture():
+    from examples.localization_demo import generate
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)/"rail"
+        generate(root)
+        a,b = root/"base",root/"revised"
+        data = compare(a/"model.k",b/"model.k",investigate=(a,b),hg_limit=5,geometry=True)
+    return render(data,a/"model.k",b/"model.k",0).replace("</html>", "<script>"+LOCALIZATION_CHECKS+"</script></html>")
+
+
 INVESTIGATION_CHECKS = """
 (()=>{
  const list=el('invList'),category=el('invCategory'),query=el('invQuery'),details=el('invDetail');
@@ -887,10 +947,10 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as temp, sync_playwright() as engine:
         file = Path(temp)/"test.html"
         browser = engine.chromium.launch(args=["--enable-unsafe-swiftshader"])
-        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics", "results", "histories", "pulse", "variants", "gates", "investigation")]:
+        for width, mode in [(w, m) for w in (390, 1100) for m in ("table", "auto", "canvas", "impact", "mass", "partial", "materials", "welds", "contacts", "quality", "timestep", "integrity", "match", "risk", "loads", "includes", "parameters", "restraints", "connectivity", "solid_beam", "failure", "alignment", "deviation", "penetration", "contact_penetration", "diagnostics", "results", "histories", "pulse", "variants", "gates", "investigation", "localization")]:
             mesh = mode not in ("investigation", "gates", "variants", "pulse", "histories", "results", "diagnostics", "table", "partial", "materials", "contacts")
             mass = mode if mode in ("mass", "partial") else None
-            file.write_text(investigation_fixture() if mode == "investigation" else gate_fixture() if mode == "gates" else variant_fixture() if mode == "variants" else pulse_fixture() if mode == "pulse" else history_fixture() if mode == "histories" else result_fixture() if mode == "results" else diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
+            file.write_text(localization_fixture() if mode == "localization" else investigation_fixture() if mode == "investigation" else gate_fixture() if mode == "gates" else variant_fixture() if mode == "variants" else pulse_fixture() if mode == "pulse" else history_fixture() if mode == "histories" else result_fixture() if mode == "results" else diagnostic_fixture() if mode == "diagnostics" else fixture(mesh, mode == "impact", mass, mode == "materials", mode == "welds", mode == "contacts", mode == "quality", mode == "timestep", mode == "integrity", mode == "match", mode == "risk", mode == "loads", mode == "includes", mode == "parameters", mode == "restraints", mode == "connectivity", mode == "solid_beam", mode == "failure", mode == "alignment", mode == "deviation", mode == "penetration", mode == "contact_penetration"), encoding="utf8")
             page = browser.new_page(viewport={"width": width, "height": 780})
             if mode == "canvas":
                 page.add_init_script("""

@@ -6,8 +6,29 @@ from math import dist
 KINDS = {"ELEMENT_SHELL": 4, "ELEMENT_BEAM": 2, "ELEMENT_SOLID": 8}
 
 
-def build_scene(left, right, changes, expand, limit=12000, linked=None):
-    """Keep changed elements before context. No geometric matching or interpolation."""
+def solver_targets(investigation):
+    """Use only references verified by the investigation's candidate trace."""
+    elements, parts = {}, {}
+    for finding in (investigation or {}).get("findings", []):
+        for link in finding["links"]:
+            kind, ident = link["kind"], link["id"]
+            if kind in KINDS:
+                elements.setdefault((kind, ident), []).append(finding["rank"])
+                break
+            if kind == "PART" or kind.startswith("PART_"):
+                parts.setdefault(ident, []).append(finding["rank"])
+                break
+    return elements, parts
+
+
+def build_scene(left, right, changes, expand, limit=12000, linked=None, investigation=None):
+    """Prioritize verified solver references, edits, impact links, then context."""
+    targets, hot_parts = solver_targets(investigation)
+    first, extra = [], []
+    # Direct elements take precedence even when unchanged and late in the deck.
+    direct_keys = sorted(targets, key=lambda key: targets[key][0])
+    represented = set()
+    totals = Counter()
     moved = {c["id"] for c in changes if c["kind"] == "NODE" and
              c["status"] == "modified" and {"x", "y", "z"}.intersection(c["fields"])}
     counts = Counter()
@@ -56,7 +77,10 @@ def build_scene(left, right, changes, expand, limit=12000, linked=None):
         obj["p"] = [coord(side, nid) for nid in obj["ids"]]
         return None not in obj["p"]
 
-    for kind, eid in chain(left, (k for k in right if k not in left)):
+    keys = chain(left, (k for k in right if k not in left))
+    if targets:
+        keys = chain(direct_keys, (k for k in keys if k not in targets))
+    for kind, eid in keys:
         if kind not in KINDS:
             continue
         a, b = (expand(kind, deck.get((kind, eid), ({},))[0]) for deck in (left, right))
@@ -79,32 +103,58 @@ def build_scene(left, right, changes, expand, limit=12000, linked=None):
         if pool is context and linked and ((old and old["pid"] in linked[0])
                                            or (new and new["pid"] in linked[1])):
             pool = affected
+        direct = targets.get((kind, eid)) if targets and new else None
+        part = hot_parts.get(new["pid"]) if hot_parts and new else None
+        if direct or part:
+            if direct:
+                totals.update(direct)
+            if part:
+                totals.update(part)
+            pool = first if direct or new["pid"] not in represented else extra
         if len(pool) >= limit:
             counts["omitted"] += 1
             continue
         if (old and not locate(0, old)) or (new and not locate(1, new)):
             counts["unresolved"] += 1
             continue
+        if part:
+            represented.add(new["pid"])
         if old == new:
             new = old
         pool.append(dict(kind=kind[8:].lower(), id=eid, flags=flags, old=old, new=new))
-    counts["omitted"] += max(0, len(edited)+len(affected)+len(context)-limit)
+
+    def ranks(item):
+        key = ("ELEMENT_"+item["kind"].upper(),item["id"])
+        return targets.get(key, []) + hot_parts.get(item["new"]["pid"], [])
+
+    pools = first, extra, edited, affected, context
+    counts["omitted"] += max(0, sum(map(len,pools))-limit)
     for nid in sorted(moved):
         if len(vectors) >= limit:
             break
         a, b = coord(0, nid), coord(1, nid)
         vectors.append(dict(id=nid, old=a, new=b, distance=dist(a, b)))
     counts["vectors omitted"] = len(moved)-len(vectors)
-    if not (edited or affected or context or moved or counts["unresolved"]):
+    if not (any(pools) or moved or counts["unresolved"]):
         return None
-    edited.extend(affected[:limit-len(edited)])
-    edited.extend(context[:limit-len(edited)])
-    return dict(items=edited, vectors=vectors,
-                warnings={k: v for k, v in counts.items() if v})
+    items = []
+    for pool in pools:
+        items.extend(pool[:limit-len(items)])
+    result = dict(items=items, vectors=vectors, warnings={k:v for k,v in counts.items() if v})
+    if totals:
+        locations = {rank:dict(total=n, indices=[]) for rank,n in totals.items()}
+        for i,item in enumerate(items):
+            if item["new"]:
+                for rank in ranks(item):
+                    locations[rank]["indices"].append(i)
+        result["locations"] = locations
+    return result
 
 
 STYLE = """
 #model{background:#101e32;color:#e2edf9;border-radius:12px;margin:16px 4px;overflow:hidden}
+#solverKey{padding:6px 15px;font-size:13px;overflow-wrap:anywhere}
+#solverSwatch{display:inline-block;width:52px;height:11px;margin-right:8px;border-radius:2px}
 #model .bar{display:flex;align-items:center;flex-wrap:wrap;padding:10px 14px}
 #model button,#model select{background:#203650;border:1px solid #455970;color:white;
 max-width:100%;min-width:0;font:13px system-ui;padding:7px 10px;margin:3px;border-radius:5px}
@@ -158,6 +208,10 @@ PANEL = """
 <span id="impactKey" hidden style="color:#ffad49">Orange · linked PIDs in this preview</span>
 <div id="tLegend" hidden aria-live="polite"><span id="tCaption"></span><span id="tNA"></span>N/A
 <div id="tScale"><div id="tRamp"></div><div id="tLabels"><span id="tLow"></span><span id="tMid"></span><span id="tHigh"></span></div></div></div></div>
+<div id="solverKey" hidden>
+<span id="solverSwatch"></span><span id="solverScale"></span>
+<button id="solverReset" hidden>Show context</button>
+<button id="solverBack" hidden>Back to investigation</button></div>
 <details id="cuts"><summary id="cutTitle">Clipping planes</summary>
 <div id="cutRows"></div>
 <button id="resetCuts">Reset planes</button> Keep the indicated side in deck coordinates.</details>
@@ -187,8 +241,9 @@ const parts=Array.from(names).sort((a,b)=>a[0]-b[0]).map(([id,titles])=>{
 });
 const search=$('partSearch'), picker=$('pid');
 const tree=$('branches');
-let group=null, activeBranch=null;
+let group=null, activeBranch=null, isolated=null;
 function resetGroup(){
+  if(isolated)resetFocus();
   if(group)picker.options[0].textContent='All parts';
   group=null;
   if(activeBranch)activeBranch.setAttribute('aria-pressed','false');
@@ -267,7 +322,7 @@ $('toggleTree').onclick=()=>{
 };
 function filterParts(){
   const query=search.value.trim().toLowerCase(), previous=picker.value;
-  const wasGroup=!!group;
+  const wasGroup=!!group||!!isolated;
   resetGroup();
   const results=parts.filter(part=>part.index.includes(query));
   picker.length=1;
@@ -366,10 +421,11 @@ function fit(){
   const lo=[Infinity,Infinity,Infinity],hi=lo.map(x=>-x);
   nodes=new Set();
   function bound(p){p.forEach((v,i)=>{lo[i]=Math.min(lo[i],v);hi[i]=Math.max(hi[i],v)})}
-  for(const e of scene.items) for(const s of [e.old,e.new]) if(matches(s)){
+  const solver=solverLayers.has(contour.value);
+  for(const e of isolated||scene.items) for(const s of solver?[e.new]:[e.old,e.new]) if(matches(s)){
     s.p.forEach(bound);s.ids.forEach(i=>nodes.add(i));
   }
-  for(const n of scene.vectors) if((!group&&!picker.value)||nodes.has(n.id)){bound(n.old);bound(n.new)}
+  if(!solver)for(const n of scene.vectors) if((!group&&!picker.value)||nodes.has(n.id)){bound(n.old);bound(n.new)}
   if(!$('cutRows').childElementCount)initCuts(lo,hi);
   center=lo.map((v,i)=>(v+hi[i])/2||0);
   extent=hi.map((v,i)=>Number.isFinite(v)?v-lo[i]:0);
@@ -403,6 +459,67 @@ function ramp(palette,t){
     return Math.round(a+(b-a)*weight).toString(16).padStart(2,'0');
   }).join('');
 }
+// Solver evidence is indexed by preview item, not by a possibly rounded JS element ID.
+const locations=d.scene.locations||{},solverLayers=new Map();
+const solverModes=new Map([
+  ['Negative volume','negative'],['Timestep','limiter'],['Hourglass','hourglass']
+]);
+const solverColors={negative:'#ff3948',limiter:'#ffb52c',evidence:'#52d8ff'};
+const heat=['#26b8bc','#ffe06b','#fc482a'];
+let maxHG=0,maxRatio=0;
+for(const f of d.investigation?.findings||[]){
+  const loc=locations[f.rank];if(!loc?.indices.length)continue;
+  const mode=solverModes.get(f.category)||'evidence';
+  if(!solverLayers.has(mode))solverLayers.set(mode,new Map());
+  const layer=solverLayers.get(mode);
+  for(const i of loc.indices){
+    const e=scene.items[i];
+    if(!layer.has(e))layer.set(e,f);
+  }
+  if(mode==='hourglass'){
+    maxHG=Math.max(maxHG,Math.abs(f.value));
+    if(f.ratio!=null)maxRatio=Math.max(maxRatio,f.ratio);
+  }
+}
+if(maxRatio>0)solverLayers.set('hgRatio',solverLayers.get('hourglass'));
+const solverLabels={hgRatio:'Part hourglass ratio',negative:'Negative volume',limiter:'Timestep limiters',hourglass:'Part hourglass energy',evidence:'Other solver messages'};
+for(const [mode,label] of Object.entries(solverLabels)){
+  if(solverLayers.has(mode))contour.append(new Option(label,mode));
+}
+function solverLegend(){
+  const mode=contour.value,layer=solverLayers.get(mode);
+  $('solverKey').hidden=!layer;
+  $('solverReset').hidden=!isolated;
+  $('solverBack').hidden=!layer;
+  if(!layer)return;
+  const swatch=$('solverSwatch');
+  const ratio=mode==='hgRatio';
+  swatch.style.background=ratio||mode==='hourglass'?'linear-gradient(to right,'+heat.join(',')+')':solverColors[mode];
+  const title=ratio?'Peak |hourglass| / peak |internal| by PID · 0 to '+displayT(maxRatio)+'%':
+    mode==='hourglass'?'Peak |hourglass energy| by PID · 0 to '+displayT(maxHG)+' run units':solverLabels[mode];
+  $('solverScale').textContent=title+' · Candidate input mesh · '+layer.size+' mapped elements in preview · Grey = no value'+
+    (!isolated&&['negative','limiter'].includes(mode)?' · Select a ring to isolate (up to 150 markers)':'');
+}
+function resetFocus(){
+  isolated=null;
+  $('solverReset').hidden=true;
+}
+function focusFinding(rank){
+  const loc=locations[rank],f=d.investigation.findings.find(x=>x.rank===rank);
+  if(!f||!loc?.indices.length)return;
+  resetGroup();search.value='';picker.value='';filterParts();$('resetCuts').click();
+  contour.value=solverModes.get(f.category)||'evidence';contour.onchange();
+  isolated=new Set(loc.indices.map(i=>scene.items[i]));
+  fit();solverLegend();
+  $('inspect').textContent='#'+rank+' · '+f.observed+' · '+loc.indices.length+' of '+loc.total+' candidate elements shown';
+  $('model').scrollIntoView({block:'center'});
+}
+document.addEventListener('investigationLocate',event=>focusFinding(event.detail));
+$('solverReset').onclick=()=>{resetFocus();showAll();solverLegend()};
+$('solverBack').onclick=()=>{
+  const back=()=>$('investigation').scrollIntoView({block:'center'});
+  if(document.fullscreenElement)document.exitFullscreen().then(back);else back();
+};
 let impactPids=null;
 function linkedPart(e,mode){
   if(!impactPids)return false;
@@ -416,6 +533,12 @@ function selectImpact(){
   contour.value='impact';contour.onchange();
 }
 function fieldColor(e,key){
+  const layer=solverLayers.get(contour.value);
+  if(layer){
+    const f=layer.get(e);if(!f)return '#586e86';
+    if(contour.value==='hgRatio')return f.ratio==null?'#586e86':ramp(heat,f.ratio/maxRatio);
+    return contour.value==='hourglass'?ramp(heat,maxHG?Math.abs(f.value)/maxHG:0):solverColors[contour.value];
+  }
   if(contour.value==='changes')return colors[key];
   const data=values.get(e),v=data&&data[contour.value];
   if(v==null)return noValue;
@@ -429,7 +552,12 @@ function describeT(e){
 contour.onchange=()=>{
   const field=contour.value,delta=field==='delta',palette=delta?signed:absolute;
   const min=delta?-span:low,max=delta?span:high;
-  $('tLegend').hidden=field==='changes'||field==='impact';
+  const solver=solverLayers.has(field),wasFocused=!!isolated;
+  resetFocus();
+  if(solver)$('version').value='Candidate';
+  solverLegend();
+  $('layers').style.display=solver?'none':'';
+  $('tLegend').hidden=solver||field==='changes'||field==='impact';
   $('impactKey').hidden=field!=='impact';
   $('tScale').hidden=min>max;
   $('tCaption').textContent=min>max?'No usable shell values in preview':
@@ -439,7 +567,7 @@ contour.onchange=()=>{
   $('tMid').textContent=displayT(delta?0:min/2+max/2);
   $('tHigh').textContent=min===max?'':displayT(max,delta);
   $('layers').classList.toggle('filterOnly',field!=='changes');
-  clear();schedule();
+  if(solver||wasFocused)fit();else {clear();schedule()}
 };
 function makeRenderer(){
   const surface=document.createElement('canvas');
@@ -622,11 +750,12 @@ function drawScene(){
       const bucket=ghost?batch.ghosts:e.kind==='beam'?batch.lines:batch.mesh;
       for(const indices of shapes[s.p.length])bucket.push({e,s,color,indices,linked});
     }
-    for(const e of scene.items){
-      const key=e.flags.find(f=>enabled.has(f));if(!key)continue;
+    const layer=solverLayers.get(contour.value);
+    for(const e of isolated||scene.items){
+      const key=layer?e.flags[0]:e.flags.find(f=>enabled.has(f));if(!key)continue;
       const s=mode==='Baseline'?e.old:mode==='Candidate'?e.new:e.new||e.old;
       const impact=contour.value==='impact',linked=impact&&linkedPart(e,mode);
-      append(e,s,impact?(linked?'#ffad49':'#667b90'):fieldColor(e,key),false,linked);
+      append(e,s,impact?(linked?'#ffad49':'#667b90'):fieldColor(e,key),false,linked||!!layer?.has(e));
       if(mode==='Overlay'&&e.old&&e.new&&e.flags.includes('modified'))append(e,e.old,'#cfdeee',true);
     }
     batch.detail=prepareDetail(batch.mesh,gpu?12000:6000);
@@ -730,7 +859,7 @@ function drawScene(){
     if(!ghost&&(!gpu||line))targets.push({e,path,line});
   }
   ctx.setLineDash([]);ctx.globalAlpha=1;
-  if(enabled.has('moved'))for(const e of scene.vectors){
+  if(!solverLayers.has(contour.value)&&enabled.has('moved'))for(const e of scene.vectors){
     if((group||picker.value)&&!nodes.has(e.id))continue;
     const end=mode==='Baseline'?e.old:e.new;
     ctx.strokeStyle=selected===e?'white':colors.moved;ctx.lineWidth=2;
@@ -749,6 +878,35 @@ function drawScene(){
       targets.push({e,path:dot,line:false});
     }
   }
+  // Screen-space markers stay visible even when a reported solid is buried.
+  if(!isolated&&['negative','limiter'].includes(contour.value)){
+    const labels=[];
+    let count=0;
+    for(const [e,f] of solverLayers.get(contour.value)){
+      if(!matches(e.new)||!f.links[0]?.kind.startsWith('ELEMENT_'))continue;
+      const points=e.new.p,mid=[0,0,0];
+      for(const p of points)for(let i=0;i<3;i++)mid[i]+=p[i]/points.length;
+      if(!inside(mid))continue;
+      const [mx,my]=project(mid);
+      if(mx<0||my<0||mx>w||my>h)continue;
+      if(++count>150)break;
+      const ring=new Path2D();
+      ring.arc(mx,my,9,0,Math.PI*2);
+      const tint=solverColors[contour.value];
+      ctx.strokeStyle='#101e32';ctx.lineWidth=6;ctx.stroke(ring);
+      ctx.strokeStyle=tint;ctx.lineWidth=3;ctx.stroke(ring);
+      targets.push({e,path:ring,line:false,rank:f.rank});
+      if(labels.length>=5)continue;
+      ctx.font='bold 12px sans-serif';
+      const label=e.kind.toUpperCase()+' '+e.id,bw=ctx.measureText(label).width+16;
+      const lx=Math.max(2,Math.min(w-bw-2,mx-bw/2)),ly=my>49?my-43:my+19;
+      if(labels.some(([a,b,c])=>lx<a+c&&lx+bw>a&&Math.abs(ly-b)<25))continue;
+      labels.push([lx,ly,bw]);
+      ctx.fillStyle='#101e32';ctx.fillRect(lx,ly,bw,22);
+      ctx.fillStyle=tint;ctx.fillRect(lx,ly,3,22);
+      ctx.fillStyle='white';ctx.fillText(label,lx+8,ly+15);
+    }
+  }
   ctx.font='bold 12px sans-serif';
   ['X','Y','Z'].forEach((s,i)=>{
     const a=rot(+(i===0),+(i===1),+(i===2)),x=46,y=h-45;
@@ -764,6 +922,7 @@ for(const action of Object.keys(locateLabels))document.addEventListener(action,e
   const e=scene.items.find(item=>item.kind===kind&&item.id===id);
   if(!e||(revision&&!e[revision]))return;
   event.preventDefault();
+  if(solverLayers.has(contour.value)){contour.value='changes';contour.onchange()}
   showAll();$('resetCuts').click();$('version').value=revision?(revision==='old'?'Baseline':'Candidate'):'Overlay';
   for(const flag of e.flags)if(!enabled.has(flag)&&$('show-'+flag))$('show-'+flag).click();
   const points=revision?e[revision].p:[e.old,e.new].filter(Boolean).flatMap(side=>side.p);
@@ -782,6 +941,7 @@ function inspect(x,y){
   }
   const r=canvas.width/canvas.clientWidth;ctx.lineWidth=10;
   const hit=targets.slice().reverse().find(t=>t.line?ctx.isPointInStroke(t.path,x*r,y*r):ctx.isPointInPath(t.path,x*r,y*r));
+  if(hit?.rank){focusFinding(hit.rank);return}
   let e=hit?hit.e:canvasHit&&canvasHit(x,y);
   if(!e&&gpu&&batch&&batch.mesh.length){
     try{e=gpu.pick(x*r,y*canvas.height/canvas.clientHeight)}
@@ -794,6 +954,8 @@ function inspect(x,y){
     const desc=s=>!s?'absent':'PID '+s.pid+' '+s.title+' · nodes '+s.ids.join(', ')+(s.t.length?' · t ['+s.t.map(t=>t==null?'?':t).join(', ')+']':'');
     $('inspect').textContent=e.kind?e.kind.toUpperCase()+' '+e.id+' · '+e.flags.join(', ')+' | '+desc(e.old)+' → '+desc(e.new)+describeT(e):
       'NODE '+e.id+' · ['+e.old+'] → ['+e.new+'] · distance '+Number(e.distance.toPrecision(6));
+    const finding=solverLayers.get(contour.value)?.get(e);
+    if(finding)$('inspect').textContent+=' · #'+finding.rank+' · '+finding.observed;
   }schedule()
 }
 canvas.onpointerdown=e=>{if(e.isTrusted)canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,pan:e.shiftKey||e.button===2,total:0}};
@@ -813,7 +975,11 @@ canvas.onkeydown=e=>{
   if(e.key==='+'||e.key==='-') magnify(e.key==='+'?1.2:1/1.2);
   if(keys[e.key]){e.preventDefault();angle+=keys[e.key][0];tilt+=keys[e.key][1];navigate()}
 };
-$('home').onclick=fit;picker.onchange=()=>{resetGroup();fit()};$('version').onchange=()=>{clear();schedule()};
+$('home').onclick=fit;picker.onchange=()=>{resetGroup();fit()};$('version').onchange=()=>{
+  if(solverLayers.has(contour.value)&&$('version').value!=='Candidate'){
+    contour.value='changes';contour.onchange();fit();
+  }else{clear();schedule()}
+};
 $('topview').onclick=()=>{angle=0;tilt=Math.PI/2;schedule()};
 $('sideview').onclick=()=>{angle=0;tilt=0;schedule()};
 $('bigger').onclick=()=>magnify(1.3);$('smaller').onclick=()=>magnify(1/1.3);
@@ -825,5 +991,6 @@ if(d.impact&&d.impact.roots.length){
   if(Object.values(d.impact.summary).some(v=>v.parts.length))selectImpact();
 }
 window.addEventListener('resize',schedule);document.addEventListener('fullscreenchange',schedule);fit();
+if(solverLayers.has('negative')){contour.value='negative';contour.onchange()}
 })();
 """

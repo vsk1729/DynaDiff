@@ -568,7 +568,8 @@ def compare(baseline, candidate, tol=0.0, *, geometry=False, preview_limit=12000
                   for revision in report["impact"]["summary"].values()]
     if geometry:
         from dynadiff_view import build_scene
-        report["scene"] = build_scene(left, right, changes, expand, limit=preview_limit, linked=linked)
+        report["scene"] = build_scene(left, right, changes, expand, limit=preview_limit, linked=linked,
+                                      investigation=report.get("investigation"))
     return report
 
 
@@ -577,7 +578,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.36.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.37.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")

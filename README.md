@@ -22,6 +22,31 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Interactive 3D failure localization in v0.37.0
+
+Use **Locate in 3D** on an investigation finding to isolate and fit its traced candidate element or part. **Show context** restores the surrounding preview. **Back to investigation** returns to the findings. Each jump clears part filters and clipping planes. Switch the geometry version to Baseline or Overlay to leave solver colouring.
+
+Try the synthetic 78-element rail from a checkout. Choose a fresh directory and report name.
+
+```sh
+python examples/localization_demo.py rail
+dynadiff rail/base/model.k rail/revised/model.k --investigate rail/base rail/revised --hg-limit 5 --html rail.html
+```
+
+Choose **Colour by** to review each mode separately. The same element can have several observations.
+
+| Mode | Display |
+| --- | --- |
+| Negative volume | Red candidate elements. The demo opens here with solid 101 marked. |
+| Timestep limiters | Amber elements from recognized timestep tables and controller messages. |
+| Part hourglass energy | Teal to red by absolute peak MATSUM hourglass energy, in run units. |
+| Part hourglass ratio | Teal to red by peak absolute hourglass energy divided by peak absolute internal energy, in percent. Available when at least one mapped ratio is positive. |
+| Other solver messages | Cyan for other observations with traced candidate mesh references. |
+
+The colours use the initial candidate geometry. They do not reconstruct deformation or the time of failure. Hourglass values apply to whole parts. Each scale runs from zero to the largest mapped value in the retained preview. Grey means no mapped value for this mode. A ring marks the projected mean corner position of a reported element, even through surrounding faces. Select a ring to isolate it. The overview displays up to 150 rings and five non-overlapping labels.
+
+Only retained investigation findings can be mapped. The preview reserves space for explicitly referenced elements in rank order, then representatives of traced parts and other elements of those parts, before ordinary edits and context. Coverage counts compare displayed elements with matching candidate elements of supported types. If a link is unavailable, check the trace, missing node coordinates, `--investigation-limit` and `--preview-limit`. Raise the limits if appropriate. Reports created with `--no-3d` retain the evidence without location controls.
+
 ## Solver investigation in v0.36.0
 
 Provide the two decks first, followed by their corresponding run directories in the same order. From a checkout run
@@ -703,7 +728,7 @@ Layer totals count preview objects across both decks. One changed section can af
 
 ### Larger offline previews in v0.7.0
 
-Set `--preview-limit` to a positive integer. The default is 12,000 elements and separately 12,000 moved nodes. Changed elements take priority over context. The banner reports omissions and unresolved connectivity. The limit affects only the 3D preview. CLI JSON and the comparison table still describe the full diff.
+Set `--preview-limit` to a positive integer. The default is 12,000 elements and separately 12,000 moved nodes. Investigation targets take priority when present, followed by changed elements and context. The banner reports omissions and unresolved connectivity. The limit affects only the 3D preview. CLI JSON and the comparison table still describe the full diff.
 
 ```sh
 dynadiff baseline.k candidate.k --html review.html --preview-limit 100000

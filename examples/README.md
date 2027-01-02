@@ -8,6 +8,7 @@ All keyword files under this folder were written from scratch for DynaDiff and a
 | rail-a.k, rail-b.k, rail-nodes.k | Original seven-node comparison fixture for MAT24, curve, thickness and constrained weld changes. |
 | weld-a.k, weld-b.k, weld-links.k | Original nine-node fixture for two connectivity edits using illustrative MAT100 links. |
 | crash/base.k, crash/revised.k, crash/structure.k | Original partial impact setup for comparing controls, output requests, contact, rigid links, damage, sets, initial conditions and belt geometry. |
+| localization_demo.py | Original MIT generator of a synthetic 78-element rail using the DynaDiff investigation properties, changed node, messages and energy fixtures. For visualization only. |
 | investigation/base and investigation/revised (model.k, messag, d3hsp, matsum) | Original MIT synthetic fragments reusing the brick geometry from the DynaDiff solid-beam fixture. Invented logs, property changes and energy histories for investigation tests. No external solver output. |
 | gates/limits.json and gates/{reference,revision,aborted}/{glstat,messag} | Original MIT synthetic ASCII fixtures with invented thresholds and messages for PASS, WARN and FAIL. No solver data or recommended engineering limits. |
 | variant_demo.py | Original MIT synthetic triangular acceleration and section force pulses for ranking, trade-off and short coverage tests. No solver or vehicle data. |

@@ -59,6 +59,8 @@ def encode_scene(scene):
         data.extend(Struct(f"<{len(values)}d").pack(*(nan if t is None else t for t in values)))
     data.extend(records)
     metadata = dict(parts=list(parts), warnings=scene["warnings"])
+    if "locations" in scene:
+        metadata["locations"] = scene["locations"]
     return metadata, b64encode(data).decode("ascii")
 
 

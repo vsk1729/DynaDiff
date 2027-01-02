@@ -572,12 +572,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", nargs="?")
     parser.add_argument("candidate", nargs="?")
-    parser.add_argument("--version", action="version", version="DynaDiff 0.32.0")
+    parser.add_argument("--version", action="version", version="DynaDiff 0.33.0")
     parser.add_argument("--list-keywords", nargs="?", const="", metavar="PREFIX",
                         help="print indexed keyword names, optionally by prefix")
     parser.add_argument("--coverage", action="store_true", help="summarize keyword coverage on stderr")
     parser.add_argument("--tol", type=float, default=0, help="absolute coordinate tolerance per axis")
     parser.add_argument("--histories", nargs=2, type=Path, metavar=("OLD", "NEW"), help="compare ASCII NODOUT, RCFORC and SECFORC")
+    parser.add_argument("--similarity", action="store_true", help="score shared history channels")
+    parser.add_argument("--corridor", type=float, help="band half-width as percent of baseline absolute peak (default 10)")
+    parser.add_argument("--max-lag", type=float, help="lag search in input time units (default 10%% of shared span, cap 25%%)")
     parser.add_argument("--cfc", type=int, choices=(60,180,600,1000), help="filter NODOUT acceleration")
     parser.add_argument("--time-unit", choices=("s","ms","us"), help="input time unit for pulse analysis")
     parser.add_argument("--accel-unit", choices=("m/s2","g","mm/ms2","mm/s2"), help="convert velocity change to m/s")
@@ -663,6 +666,8 @@ def main(argv=None):
     pulse = {k: getattr(args,k) for k in ("cfc","time_unit","accel_unit","pulse_threshold","align_node")}
     if not args.histories and any(x is not None for x in pulse.values()):
         parser.error("pulse options require --histories")
+    if not args.histories and (args.similarity or args.corridor is not None or args.max_lag is not None):
+        parser.error("similarity options require --histories")
     if args.history_limit != 50 and not args.histories:
         parser.error("--history-limit requires --histories")
     runs = {}
@@ -672,13 +677,15 @@ def main(argv=None):
             runs["results"] = compare_results(*args.results,limit=args.result_limit)
         if args.histories:
             from dynadiff_histories import compare_histories, print_histories
-            runs["histories"] = compare_histories(*args.histories, limit=args.history_limit, **pulse)
+            runs["histories"] = compare_histories(*args.histories, limit=args.history_limit, **pulse,
+                                                   similarity=args.similarity, corridor=args.corridor,
+                                                   max_lag=args.max_lag)
         if args.diagnostics:
             from dynadiff_diagnostics import compare_diagnostics, print_diagnostics
             runs["diagnostics"] = compare_diagnostics(*args.diagnostics,limit=args.diagnostic_limit)
         run_changed = any(r["changed"] for r in runs.values())
         if runs and args.baseline is None and args.candidate is None:
-            allowed = (*pulse,"histories","history_limit","diagnostics","diagnostic_limit","results","result_limit","json","html")
+            allowed = (*pulse,"similarity","corridor","max_lag","histories","history_limit","diagnostics","diagnostic_limit","results","result_limit","json","html")
             for name,value in vars(args).items():
                 if name not in allowed and value != parser.get_default(name):
                     parser.error(f"--{name.replace('_','-')} requires deck inputs")

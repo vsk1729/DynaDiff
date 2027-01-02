@@ -46,6 +46,12 @@ PANEL = """
 CHART = r"""
  const fmt=n=>n==null?'—':typeof n==='number'?String(+n.toPrecision(7)):String(n);
  const signed=n=>n>0?'+'+fmt(n):fmt(n);
+ function atTime(points,t){
+   let lo=0,hi=points.length-1;
+   while(lo<hi){const i=(lo+hi)>>1;if(points[i][0]<t)lo=i+1;else hi=i}
+   const [x,y]=points[lo];if(x===t)return y;
+   const [a,b]=points[lo-1];return b+(y-b)*((t-a)/(x-a));
+ }
  function chart(prefix){
  const get=name=>el(prefix+name);
  const role=get('Role'), mode=get('Mode'), slider=get('Probe'),
@@ -62,6 +68,13 @@ CHART = r"""
    for(const [pts] of series)for(const [x,y] of pts){
      x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
    }
+   const width=item.scores?.[role.value]?.corridor_width;
+   let band=[];
+   if(width!=null&&diff.length){
+     const base=pair.baseline.points;
+     band=diff.map(([t])=>[t,delta?0:atTime(base,t)]);
+     for(const [,y] of band){y0=Math.min(y0,y-width);y1=Math.max(y1,y+width)}
+   }
    canvas.style.display=x0===Infinity?'none':'block';
    if(x0===Infinity||!w)return;
    if(x0===x1){x0--;x1++}if(y0===y1){y0--;y1++}
@@ -73,6 +86,12 @@ CHART = r"""
      ctx.beginPath();ctx.moveTo(72,Y(y));ctx.lineTo(w-34,Y(y));ctx.stroke();
      ctx.textAlign='right';ctx.fillText(+y.toPrecision(5),66,Y(y)+4,62);
      ctx.textAlign='center';ctx.fillText(+x.toPrecision(5),X(x),h-10,63);
+   }
+   if(band.length){
+     ctx.beginPath();
+     for(const [t,y] of band)ctx.lineTo(X(t),Y(y+width));
+     for(const [t,y] of band.reverse())ctx.lineTo(X(t),Y(y-width));
+     ctx.closePath();ctx.fillStyle='rgba(28,158,106,.18)';ctx.fill();
    }
    for(const [pts,color,dashed] of series.reverse()){
      ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=2.4;ctx.setLineDash(dashed?[7,4]:[]);

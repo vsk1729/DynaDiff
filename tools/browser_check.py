@@ -605,6 +605,15 @@ PULSE_CHECKS = """
 (()=>{
  const view=el('histView'),mode=el('histMode'),summary=el('histSummary');
  function check(ok,msg){if(!ok)throw Error(msg)}
+ const rank=el('histRank'),rows=el('histRanking'),detail=el('histDetails');
+ check(!el('histScores').hidden&&rows.children.length===4,'similarity channels');
+ check(detail.textContent.includes('NRMSE'),'similarity scores');
+ rank.value='lag';rank.onchange();
+ rows.querySelector('button').click();
+ mode.selectedIndex=1;mode.onchange();
+ check(!mode.disabled,'corridor delta');
+ const search=el('histQuery');search.value='missing';search.oninput();
+ check(!rows.children.length,'similarity filter');search.value='';search.oninput();
  check(view.options.length===3&&summary.textContent.includes('m/s'),'pulse units');
  check(summary.textContent.includes('duration'),'pulse duration');
  for(const side of ['baseline','candidate']){
@@ -629,7 +638,7 @@ def pulse_fixture():
         folder = Path(tmp)/"runs"
         generate(folder)
         data = compare_histories(folder/"base", folder/"revised", cfc=60, time_unit="ms",
-                                 accel_unit="m/s2", align_node=101, pulse_threshold=5)
+                                 accel_unit="m/s2", align_node=101, pulse_threshold=5, similarity=True)
     return render_runs({"histories":data}).replace("</html>", "<script>"+PULSE_CHECKS+"</script></html>")
 
 

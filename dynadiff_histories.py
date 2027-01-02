@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 
 from dynadiff_materials import ordinate
+from dynadiff_similarity import options, score_channel
 from dynadiff_pulse import ACCEL, SECONDS, bounds, prepare
 from dynadiff_results import compare_channel, value
 
@@ -119,7 +120,9 @@ def metrics(points, start, end, integrate):
 
 
 def compare_histories(baseline, candidate, limit=50, *, cfc=None, time_unit=None,
-                      pulse_threshold=None, align_node=None, accel_unit=None):
+                      pulse_threshold=None, align_node=None, accel_unit=None,
+                      similarity=False, corridor=None, max_lag=None):
+    config = options(similarity, corridor, max_lag)
     if type(limit) is not int or limit < 0:
         raise ValueError("history limit must be a nonnegative integer")
     runs = [read_run(path) for path in (baseline, candidate)]
@@ -143,6 +146,8 @@ def compare_histories(baseline, candidate, limit=50, *, cfc=None, time_unit=None
             a, b = samples
         name = f"{family.upper()} {ident}" + (f" side {side}" if side else "")
         row = dict(name=name, status=status, metrics={}, curves={}, note="")
+        if config:
+            row["similarity"] = {}
         if any(p and len(p) != len(g) for p, g in zip(samples, grids)):
             row["note"] = "Incomplete history"
         elif a and b and (a[0][0], a[-1][0]) != (b[0][0], b[-1][0]):
@@ -186,10 +191,14 @@ def compare_histories(baseline, candidate, limit=50, *, cfc=None, time_unit=None
                         raise ValueError("history metric overflow")
                     result[field] = [old, new, new-old]
             row["metrics"][axis] = result
+            if config:
+                score = score_channel(series, pair, result, config)
+                if score:
+                    row["similarity"][axis] = score
         if limit and len(rows) >= limit:
             row.pop("curves")
         rows.append(row)
-    return dict(processing=settings, baseline=labels[0], candidate=labels[1], rows=rows,
+    return dict(similarity=config, processing=settings, baseline=labels[0], candidate=labels[1], rows=rows,
                 changed=any(r["status"] != "unchanged" for r in rows),
                 omitted=max(0, len(rows)-limit) if limit else 0)
 
@@ -198,6 +207,8 @@ def print_histories(report):
     print("Crash pulses and forces (baseline -> candidate, signed delta)")
     if report["processing"]:
         print("Pulse settings", report["processing"])
+    if report.get("similarity"):
+        print("Similarity settings", report["similarity"])
     for row in report["rows"]:
         print(row["name"], row["status"], row["note"], row.get("window", ""))
         if "duration" in row:
@@ -205,3 +216,10 @@ def print_histories(report):
         for axis, fields in row["metrics"].items():
             print(" ", axis, *[f"{k} {a:g} -> {b:g} ({delta:+g})"
                                for k, (a, b, delta) in fields.items()])
+            if "similarity" in row:
+                score = row["similarity"].get(axis)
+                if score:
+                    print("    " + "  ".join(f"{k} {v:g}" if v is not None else f"{k} n/a"
+                                              for k, v in score.items()))
+                else:
+                    print("    similarity unavailable")

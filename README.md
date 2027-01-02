@@ -22,6 +22,29 @@ Open `review.html` in a browser. The synthetic example returns **exit 1**, with 
 
 The fixtures are deliberately incomplete comparison inputs. Values are illustrative, in deck units, and carry no recommendation for a physical crash simulation.
 
+## Signal similarity in v0.33.0
+
+Compare acceleration and force histories with a known reference. From a checkout, create a fresh synthetic example directory and open the resulting HTML report.
+
+```sh
+python examples/pulse_demo.py signals
+dynadiff --histories signals/base signals/revised --similarity --cfc 60 --time-unit ms --accel-unit m/s2 --corridor 10 --max-lag 8 --html similarity.html
+dynadiff --histories examples/histories/base examples/histories/revised --similarity --json
+```
+
+In the first example, select **NODOUT 101 → X**. The candidate pulse arrives 4 ms later and has 20% greater amplitude. After accounting for lag the correlation rounds to 1.0, while the original comparison has about 19% normalized error and spends about 59.5% of its time in the corridor. Rank channels by error, corridor coverage, zero-lag correlation or absolute lag. Select a source in the ranking to inspect its overlay or difference.
+
+| Metric | Definition |
+| --- | --- |
+| Correlation and lag | Pearson correlation at zero lag and the highest signed Pearson correlation across integer grid shifts, centered separately on each overlap. Positive lag means the candidate trails. The smallest absolute lag wins ties within 1e−12, then the negative lag. |
+| RMSE and NRMSE | Integrate squared error exactly for piecewise linear histories over the shared interval, divide by duration and take the square root. Divide RMSE by the baseline absolute peak for NRMSE. JSON stores a ratio and HTML displays a percentage. |
+| Corridor | Green band around the baseline. Half-width is `--corridor` percent of its absolute peak (default 10, range 0–100). Coverage is the percentage of shared time inside the closed band, including interpolated crossings. |
+| Peak errors | Candidate absolute peak minus baseline absolute peak, and candidate peak time minus baseline peak time. The first absolute maximum wins ties. |
+
+Only correlation uses a uniform grid. It has as many points as the less densely sampled run supplies within the overlap, capped at 1001. The default lag search spans ±10% of the shared duration. Set `--max-lag` in input time units, capped at 25% and rounded down to whole steps. The report shows the effective limit and resolution. At least three points are required per correlation. Sparse sampling, narrow spikes or repeated patterns can make lag estimates unreliable.
+
+Scores use the histories after any requested filtering and reference alignment. The best lag never shifts other metrics. Flat signals have undefined correlation. A zero baseline peak leaves NRMSE undefined and collapses the corridor to zero width. Incomplete or non-overlapping channels receive no scores. All comparable channels retain scores even when `--history-limit` omits plots. These descriptive metrics set no pass/fail limits and do not implement a standardized injury or correlation rating. Exit status continues to reflect changes in the original samples.
+
 ## Crash pulse filtering and alignment in v0.32.0
 
 Run this synthetic example from the repository root. Choose a new folder name for each run.
